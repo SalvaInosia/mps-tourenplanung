@@ -20,6 +20,7 @@ Ersetzt die AbSys-App bei der Montage: Auftrag laden, Geräte tauschen, fotograf
 - altes Gerät nicht mehr vorhanden oder mit anderer Nummer vorgefunden
 - Gerätenummer gibt es schon in einer anderen Nutzeinheit
 - zweiter Rückläufer zum selben Auftrag
+- Nicht angetroffen: Der Hinweis steht zusätzlich an jedem offenen Gerät (STATUS 5, im Testimport bestätigt). HINW, SPEZ, TEXTA, ABL_MEMO, BEM und MEMO eines Auftrags-Rückläufers übernimmt AbSys nicht, die Spalte „Bemerkung“ ist darüber nicht erreichbar.
 - Altgerät wieder montiert. **Die Übergabe dieser XML ist gesperrt**, bis ein Testimport in AbSys bestätigt ist. Danach in `konfig` den Schlüssel `montage_wieder_frei` auf `ja` setzen.
 
 Werden neue Geräte ohne Vorgänger eingebaut, lässt sich die Nutzeinheit erst abschließen, wenn zu jedem alten Gerät derselben Art eine Angabe vorliegt. „Nicht mehr vorhanden“ wird als Ausbau ohne Stand (STATUS 2) gemeldet, AbSys beendet das Gerät damit (Testimport 25.12.2026). STATUS 3 („nur neues Gerät“) bietet die App nicht an: AbSys lässt das alte Gerät dabei aktiv. Platzhalter aus AbSys (`00000001#`) werden deshalb als Austausch ohne Stand (STATUS 1) gemeldet.

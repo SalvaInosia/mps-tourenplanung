@@ -9,7 +9,7 @@ const norm = k => { const c = k.c.filter(x => typeof x === 'object').map(norm).f
 let gleich = 0, inhalt = 0, heizung = 0, diff = [], bc = [0, []];
 for (const p of P) {
   let r;
-  try { const { erf, opt } = eingabenAus(p.exp, p.imp); r = erzeugeRuecklauf(p.exp, erf, { ...opt, jetzt: zeitAus(p.idatei), datei: p.edatei }); } catch (e) { diff.push([p.idatei, 'FEHLER ' + e.stack.split('\n').slice(0, 2).join(' ')]); continue; }
+  try { const { erf, opt } = eingabenAus(p.exp, p.imp); r = erzeugeRuecklauf(p.exp, erf, { ...opt, jetzt: zeitAus(p.idatei), datei: p.edatei, hinweisJeGeraet: false }); } catch (e) { diff.push([p.idatei, 'FEHLER ' + e.stack.split('\n').slice(0, 2).join(' ')]); continue; }
   const soll = p.imp;
   if (r.xml === soll && r.datei.toLowerCase() === p.idatei.toLowerCase()) gleich++;
   else if (norm(xmlLesen(r.xml)) === norm(xmlLesen(soll))) inhalt++;

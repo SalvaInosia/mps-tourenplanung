@@ -139,7 +139,7 @@ export function leseAuftrag(xml, datei = '') {
   if (!kopf.NR || !TYPEN[kopf.TYP]) throw new Error('Auftragsnummer oder Auftragsart fehlt oder ist unbekannt (Typ ' + (kopf.TYP || '–') + ').');
   const ne = kinder(w, 'AA_NE').map(n => ({
     id: n.a.ID, ...felder(n), tm: [1, 2, 3].map(i => kind(n, 'TM' + i)).filter(Boolean).map(t => { const f = felder(t); return { date: f[t.t + '_DATE'] || '', code: f[t.t + '_CODE'] || '', memo: f[t.t + '_MEMO'] || '' }; }),
-    geraete: kinder(n).filter(g => (g.t === 'AA_METER' || g.t === 'AA_RWM') && text(g, 'NR')).map(g => ({ tag: g.t, id: g.a.ID, ...felder(g), hkm: kind(g, 'AA_HKM') ? felder(kind(g, 'AA_HKM')) : null })),
+    geraete: kinder(n).filter(g => (g.t === 'AA_METER' || g.t === 'AA_RWM') && text(g, 'NR')).map(g => ({ tag: g.t, id: g.a.ID, ...felder(g), hkm: kind(g, 'AA_HKM') ? felder(kind(g, 'AA_HKM')) : null, ersetzt: kind(g, 'AA_ZT_METER') ? text(kind(g, 'AA_ZT_METER'), 'NR').trim() : '' })),
   }));
   return { datei: datei ? basisName(datei) + '.XML' : TYPEN[kopf.TYP].kurz + '-' + kopf.NR + '.XML', kopf, typ: TYPEN[kopf.TYP], anlage: felder(kind(w, 'ANLAGE') || { c: [] }), hv: felder(kind(w, 'HV') || { c: [] }), material: kinder(w, 'AA_ZTL').map(felder), ne };
 }
@@ -240,6 +240,14 @@ function ztMeter(g, z, ne, mita) {
 }
 const antwort = (k, g) => { for (const [t, w] of [['ANTWORTM', mehrzeilig(g.antwort)], ['ANTWORTB', g.antwortBits ? String(g.antwortBits) : '']]) if (w && !setze(k, t, w)) vor(k, 'MITA_NR', [el(t, w)]); };
 const memoText = g => [g.leer && +g.status === 1 ? 'Vorher kein Gerät vorhanden, Platzhalter ersetzt' : '', g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
+// Testimport 25.12.2026: AbSys zeigt einen Hinweis am Gerät nur bei STATUS 5 an, bei STATUS 0 geht er verloren.
+// Das Gerät bleibt damit offen und kommt im nächsten Auftrag wieder mit.
+const NICHT_DA = { N001: 'Nicht angetroffen', N002: 'Zugang verweigert' };
+function nichtErledigt(k, n, mita) {
+  const nr = (n.tm || []).findIndex(t => t && t.date === n.datum) + 1;
+  setze(k, 'STATUS', '5'); setze(k, 'MITA_NR', mita); setze(k, 'MITA_DATE', n.datum);
+  setze(k, 'MITA_MEMO', [(NICHT_DA[n.code] || 'Nicht erledigt, Nachtermin nötig') + ' am ' + n.datum + (nr > 1 ? ' (' + nr + '. Besuch)' : ''), mehrzeilig(n.memo)].filter(Boolean).join('\n'));
+}
 const tauscht = s => +s === 1 || +s === 3;
 
 function bestandMeter(k, g, ne, mita) {
@@ -287,7 +295,7 @@ function neuesGeraet(g, ne, mita, rwmAlsMeter) {
 
 const NE_NEU = ['NE_NE', 'STREET', 'LAGE', 'NE_EXT', 'NU_NR', 'NU_NAME', 'NU_TELE', 'EMADRS', 'MITA_NR', 'MITA_DATE', 'MITA_CODE', 'MITA_MEMO', 'MITA_STAT', 'SIG_DATA', 'SIG_DATE', 'SIG_NAME', 'SIG_OPT', 'APPDATA', 'FLAG1', 'FLAG2', 'SIG_DATA_MITA', 'APP_DATA_MITA', 'SIG_DATE_MITA'];
 
-export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), datei, teil = false, kennung = KENNUNG }) {
+export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), datei, teil = false, kennung = KENNUNG, hinweisJeGeraet = true }) {
   if (!/^\d{1,6}$/.test(String(mitaNr || ''))) throw new Error('Ohne Monteur-Nummer aus AbSys kann kein Rücklauf erzeugt werden.');
   const w = xmlLesen(exportXml), sys = kind(w, 'SYSTEM'), a = kind(w, 'AA_AUFTRAG'), typ = text(a, 'TYP');
   if (TYPEN[typ]?.gesperrt) throw new Error('Die Auftragsart „' + TYPEN[typ].name + '“ wird noch nicht unterstützt.');
@@ -315,6 +323,8 @@ export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), d
       if (!m) throw new Error('Gerät ' + g.id + ' ist im Auftrag nicht vorhanden.');
       (m.t === 'AA_RWM' || text(m, 'TYP') === '1500' ? bestandRwm : bestandMeter)(m, g, nr, mitaNr);
     }
+    if (hinweisJeGeraet && n.datum && +n.stat === 2) for (const m of kinder(k, 'AA_METER'))
+      if (text(m, 'NR') && text(m, 'TYP') !== '1500' && !+text(m, 'STATUS') && !(n.geraete || []).some(g => g.id === m.a.ID)) nichtErledigt(m, n, mitaNr);
     // Erfolglose Besuche: TM1–TM5 werden komplett neu ans Ende der Nutzeinheit geschrieben
     if ((n.tm || []).some(t => t && t.date)) {
       k.c = k.c.filter(x => typeof x !== 'object' || !/^TM[1-5]$/.test(x.t));

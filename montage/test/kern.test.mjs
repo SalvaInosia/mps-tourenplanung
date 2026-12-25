@@ -70,6 +70,12 @@ test('Bestand vorher und nachher', () => {
   const p = K.pruefeNe(a, erf([hkv, neu]), '0001'); assert.deepEqual(p.zeilen.find(z => z.typ === '100'), { typ: '100', name: p.zeilen.find(z => z.typ === '100').name, vor: 1, nach: 2 }); assert.deepEqual(arten(p), ['bestand', 'vorgaenger']);
   assert.deepEqual(arten(K.pruefeNe(a, erf([{ ...hkv, status: '2' }]), '0001')), ['bestand']);
 });
+test('Nicht angetroffen steht an jedem offenen Gerät', () => {
+  const n = K.leseAuftrag(DEMO_AUFTRAG).ne[0], g = tausch(), tm = [{ date: '01.01.2027 08:00:00', code: 'N001', memo: '' }, { date: d, code: 'N001', memo: '' }], bau = (stat, geraete, o) => K.erzeugeRuecklauf(DEMO_AUFTRAG, { ne: { [n.id]: { datum: d, stat, code: 'N001', memo: 'Zettel', tm, geraete } } }, { ...opt, ...o }).xml;
+  const nach = K.leseAuftrag(bau(2, [g])).ne[0].geraete.filter(x => x.tag === 'AA_METER');
+  for (const x of nach) if (x.id === g.id) assert.notEqual(x.STATUS, '5'); else { assert.equal(x.STATUS, '5'); assert.equal(x.MITA_MEMO, 'Nicht angetroffen am ' + d + ' (2. Besuch)\nZettel'); }
+  assert.ok(nach.length > 1); assert.doesNotMatch(bau(1, [g]), /Nicht angetroffen/); assert.doesNotMatch(bau(2, [g], { hinweisJeGeraet: false }), /Nicht angetroffen/);
+});
 test('Nur für das Büro bestimmte Angaben stehen nicht in der XML', () => {
   const g = { ...tausch(), stichWert: '5', stichDatum: '31.12.2026', stichNein: true, stand: '', ohneStand: 'Gerät fehlt', zt: neuZt({ barcode: '', tippGrund: 'Kein Barcode am Gerät', abwGrund: 'GEHEIM' }) };
   const x = K.erzeugeRuecklauf(DEMO_AUFTRAG, { memo: '', ne: { '0001': { datum: d, stat: 1, code: '', memo: '', sig: { f: 'ZTA-A-2026-9001-SIG-1.jpg' }, geraete: [g] } } }, opt).xml;
