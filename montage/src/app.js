@@ -15,7 +15,7 @@ const auftrag = (id = hier().a) => Z.auftraege.find(a => a.id === id);
 const gelesen = new Map();
 const lese = a => { let g = gelesen.get(a.id); if (!g || g.xml !== a.xml) { g = { xml: a.xml, d: K.leseAuftrag(a.xml, a.datei) }; gelesen.set(a.id, g); } return g.d; };
 const raumName = c => Z.stamm?.raum.find(r => r[0] === c)?.[1] || c || '';
-const nrText = n => K.kurzNr(n) || '–';
+const nrText = n => K.istPlatzhalter(n) ? 'Platzhalter ' + K.kurzNr(n).replace('#', '') : K.kurzNr(n) || '–';
 let hinweisUhr;
 function melde(t, art = '') { const h = $('#hinweis'); h.textContent = t; h.className = 'da ' + art; clearTimeout(hinweisUhr); hinweisUhr = setTimeout(() => { h.className = ''; }, art === 'schlecht' ? 7000 : 3000); }
 const warten = {};
@@ -129,7 +129,7 @@ function seiteNe() {
 function bestandHtml(a, nr) {
   if (!a.erf.ne[nr]?.geraete.length) return '';
   const p = K.pruefeNe(lese(a), a.erf, nr);
-  return `<section class="block"><h2>Gerätebestand</h2><table class="best"><tr><th>Geräteart</th><th>Vorher</th><th>Nachher</th></tr>${p.zeilen.map(z => `<tr><td>${esc(z.name)}</td><td>${z.vor}</td><td><b>${z.nach}</b></td></tr>`).join('')}</table>${p.buero.length ? `<div class="tipp warn"><b>Bitte prüfen, geht zur Freigabe ins Büro:</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : ''}</section>`;
+  return `<section class="block"><h2>Gerätebestand</h2><table class="best"><tr><th>Geräteart</th><th>Vorher</th><th>Nachher</th></tr>${p.zeilen.map(z => `<tr><td>${esc(z.name)}</td><td>${z.vor}</td><td><b>${z.nach}</b></td></tr>`).join('')}</table>${p.fehler.length ? `<div class="tipp schlecht">${p.fehler.map(esc).join('<br>')}</div>` : ''}${p.buero.length ? `<div class="tipp warn"><b>Bitte prüfen, geht zur Freigabe ins Büro:</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : ''}</section>`;
 }
 // ───────────────────────── Seite: Gerät ─────────────────────────
 const ger = () => { const h = hier(), a = auftrag(), l = a.erf.ne[h.ne]?.geraete || []; return h.uid ? l.find(x => x.uid === h.uid) : l.find(x => x.art === 'bestand' && x.id === h.id); };
@@ -165,23 +165,25 @@ function hkTeil(g, offen) {
 }
 function seiteGeraet() {
   const g = ger(), o = origin(), rwm = istRwm(g, o), s = +g.status, typ = o?.TYP || g.typ, a = auftrag();
-  const aus = s === 1 || s === 2, ein = s === 1 || s === 3, neuNur = g.art === 'neu' || g.art === 'rwm';
+  const aus = (s === 1 || s === 2) && !g.fort, platz = K.istPlatzhalter(o?.NR), ein = s === 1 || s === 3, neuNur = g.art === 'neu' || g.art === 'rwm';
   const titel = o ? (K.stypVon(typ) || o.STYP) + ' ' + nrText(o.NR) : { alt: 'Altes Gerät', neu: 'Neues Gerät', rwm: 'Rauchmelder' }[g.art];
   const p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g), zeige = hier().geprueft || g.ok;
   const bits = o ? +(o.AUFGABEB || 0) : 0, zko = lese(a).kopf.TYP === '12';
-  const statusWahl = (o || g.art === 'alt') ? wahl('status', 'Was wurde gemacht?', g.wieder ? 'W' : g.status, [1, ...(rwm ? [] : ['W']), 2, 3, 4, 5].filter(x => g.art !== 'alt' || x !== 3).map(x => [x, x === 'W' ? 'Altgerät wieder montiert' : rwm && x === 4 ? 'Nicht nötig, alles in Ordnung' : K.STATUS[x]])) : '';
+  const statusWahl = (o || g.art === 'alt') ? wahl('status', platz ? 'Was ist vor Ort?' : 'Was ist mit dem alten Gerät?', g.wieder ? 'W' : g.fort ? 'F' : g.status, (platz ? [3, 1, 2, 4, 'F', 5] : [1, ...(rwm ? [] : ['W']), 2, 'F', 3, 4, 5]).filter(x => g.art !== 'alt' || (x !== 3 && x !== 'F')).map(x => [x, x === 'F' ? (platz ? 'Kein Gerät vorhanden, keins eingebaut' : 'Nicht mehr vorhanden, kein neues Gerät') : platz && x === 3 ? 'Neues Gerät eingebaut, vorher keins da' : x === 'W' ? 'Altgerät wieder montiert' : rwm && x === 4 ? 'Nicht nötig, alles in Ordnung' : K.STATUS[x]])) : '';
   return kopf(titel, 'NE ' + hier().ne) + `<main>
   ${o ? `<section class="block kompakt"><p>${esc(o.DESCM || o.DESC || '')}</p><p class="mut">${esc(raumName(o.RAUM))}${o.ZI ? ' ' + esc(o.ZI) : ''}${o.EINBAU ? ' · eingebaut ' + esc(o.EINBAU) : ''}${o.EJAHR ? ' · Eichjahr ' + esc(o.EJAHR) : ''}</p>${o.ABL_STD ? `<p>Letzte Ablesung: <b>${esc(o.ABL_STD.replace('.', ','))}</b> ${esc(o.UNIT)} am ${esc(o.ABL_DATE)}</p>` : ''}${o.MODUL_NR ? `<p class="mut">Funkmodul ${esc(o.MODUL_NR)}</p>` : ''}${o.HINW ? `<p class="mut">Hinweis: ${esc(o.HINW)}</p>` : ''}</section>` : ''}
   ${o?.AUFGABEM || bits ? `<div class="tipp warn"><b>Aufgabe:</b> ${esc([o.AUFGABEM, ...Object.entries(rwm ? K.ZKO_AUFGABEN_RWM : K.ZKO_AUFGABEN).filter(([i]) => bits >> i & 1).map(x => x[1])].filter(Boolean).join(', '))}</div>` : ''}
   ${g.art === 'alt' ? `<section class="block"><h2>Altes Gerät</h2>${auswahl('typ', 'Art', g.typ, Object.values(K.GERAETE).filter(x => x.typ !== '1500').map(x => [x.typ, x.name]), { leer: false })}<div class="nummer">${feld('nr', 'Gerätenummer', K.kurzNr(g.nr), { max: 9 })}<button class="b" data-t="scan" data-p="" data-alt="1">Scannen</button></div>${typFeld(g, g.typ, '')}<div class="paar">${auswahl('raum', 'Raum', g.raum, raeume())}${feld('ejahr', 'Eichjahr', g.ejahr, { modus: 'numeric', max: 4 })}</div></section>` : ''}
   ${neuNur ? `<section class="block"><h2>Einbau</h2>${g.art === 'neu' ? auswahl('typ', 'Art', g.typ, Object.values(K.GERAETE).filter(x => x.typ !== '1500').map(x => [x.typ, x.name]), { leer: false }) : ''}${neuTeil(g, g.typ, '', rwm)}</section>` : statusWahl}
+  ${o && s && !(platz && s === 3) && s !== 3 && !g.fort && !g.wieder ? `<section class="block"><h2>Nummer am alten Gerät</h2>${platz ? '' : `<label class="haken"><input type="checkbox" data-f="nrFalsch" ${g.nrFalsch ? 'checked' : ''}> Vor Ort steht eine andere Nummer als ${esc(nrText(o.NR))}</label>`}${platz || g.nrFalsch ? feld('nrIst', 'Tatsächliche Gerätenummer', K.kurzNr(g.nrIst), { max: 12 }) : ''}</section>` : ''}
+  ${g.fort ? `<section class="block"><h2>Nicht mehr vorhanden</h2><p class="mut">Das Gerät wird in AbSys als ausgebaut gemeldet. Ist es nur unzugänglich, bitte „Kein Tausch, nicht möglich“ wählen.</p><div class="paar">${feld('ausbau', 'Festgestellt am', K.datumIso(g.ausbau), { typ: 'date' })}</div>${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD)}${fotoFeld(g.fotos, 'fotos', 'Foto der Stelle', 2, rwm ? 'RWM' : '')}</section>` : ''}
   ${aus ? `<section class="block"><h2>Ausbau</h2><div class="paar">${rwm ? '' : feld('stand', 'Ausbaustand', g.stand, { modus: 'decimal', k: 'gross' })}${feld('ausbau', 'Ausbaudatum', K.datumIso(g.ausbau), { typ: 'date' })}</div>${rwm ? '' : auswahl('ohneStand', 'Stand nicht feststellbar?', g.ohneStand, K.OHNE_STAND, { leer: 'Stand ist eingetragen' })}${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD)}${fotoFeld(g.fotos, 'fotos', 'Foto altes Gerät mit Stand', 2, rwm ? 'RWM' : '')}</section>` : ''}
   ${aus && !rwm && K.hatStichtag(typ) ? `<section class="block"><h2>Stichtagswert altes Gerät</h2>${g.stichNein ? '' : `<div class="paar">${feld('stichWert', 'Wert am Stichtag', g.stichWert, { modus: 'decimal' })}${feld('stichDatum', 'Stichtag', K.datumIso(g.stichDatum), { typ: 'date' })}</div>`}<label class="haken"><input type="checkbox" data-f="stichNein" ${g.stichNein ? 'checked' : ''}> Nicht ablesbar</label></section>` : ''}
-  ${!neuNur && s >= 4 ? `<section class="block"><h2>Dokumentation</h2>${g.art === 'bestand' && !rwm ? auswahl('raum', 'Raum', g.raum ?? o.RAUM, raeume()) : ''}${g.art === 'alt' ? feld('hinw', 'Aktueller Stand oder Hinweis', g.hinw) : ''}${fotoFeld(g.fotos, 'fotos', 'Foto', 2, rwm ? 'RWM' : '')}</section>` : ''}
+  ${!neuNur && s >= 4 ? `<section class="block"><h2>Dokumentation</h2>${s === 5 ? auswahl('warum', 'Warum nicht möglich?', g.warum, K.WARUM_NICHT) : ''}${g.art === 'bestand' && !rwm ? auswahl('raum', 'Raum', g.raum ?? o.RAUM, raeume()) : ''}${g.art === 'alt' ? feld('hinw', 'Aktueller Stand oder Hinweis', g.hinw) : ''}${fotoFeld(g.fotos, 'fotos', 'Foto', 2, rwm ? 'RWM' : '')}</section>` : ''}
   ${!neuNur && ein && g.zt ? `<section class="block"><h2>${g.wieder ? 'Wiedermontage' : 'Einbau neues Gerät'}</h2>${g.wieder ? wiederTeil(g.zt) : neuTeil(g.zt, typ, 'zt', rwm)}</section>` : ''}
-  ${!neuNur && !rwm && s && s !== 3 && !(aus && K.hatStichtag(typ)) ? `<details class="block" ${g.stichWert ? 'open' : ''}><summary>Stichtagswert</summary><div class="paar">${feld('stichWert', 'Wert am Stichtag', g.stichWert, { modus: 'decimal' })}${feld('stichDatum', 'Stichtag', K.datumIso(g.stichDatum), { typ: 'date' })}</div></details>` : ''}
-  ${typ === '100' && !neuNur && ein ? wahl('hkGleich', 'Heizkörper', g.hkGleich ? '1' : g.hk || g.hkNeu ? '0' : '', [[1, 'Unverändert'], [0, 'Neu oder geändert, Aufmaß erfassen']]) : ''}
-  ${typ === '100' && (neuNur || s === 2 || s >= 4 || (ein && !g.hkGleich && (g.hk || g.hkNeu))) ? hkTeil(g, neuNur || g.hkNeu || (g.art === 'alt' && s === 4)) : ''}
+  ${!neuNur && !rwm && s && s !== 3 && !g.fort && !(aus && K.hatStichtag(typ)) ? `<details class="block" ${g.stichWert ? 'open' : ''}><summary>Stichtagswert</summary><div class="paar">${feld('stichWert', 'Wert am Stichtag', g.stichWert, { modus: 'decimal' })}${feld('stichDatum', 'Stichtag', K.datumIso(g.stichDatum), { typ: 'date' })}</div></details>` : ''}
+  ${typ === '100' && !neuNur && ein && !platz ? wahl('hkGleich', 'Heizkörper', g.hkGleich ? '1' : g.hk || g.hkNeu ? '0' : '', [[1, 'Unverändert'], [0, 'Neu oder geändert, Aufmaß erfassen']]) : ''}
+  ${typ === '100' && (neuNur || (s === 2 && !g.fort) || s >= 4 || (ein && (platz || !g.hkGleich && (g.hk || g.hkNeu)))) ? hkTeil(g, neuNur || platz || g.hkNeu || (g.art === 'alt' && s === 4)) : ''}
   ${s || neuNur ? `<section class="block"><h2>Bemerkung</h2>${auswahl('code', 'Code', g.code, codes(rwm ? 'codeRm' : 'codeMe'), { leer: 'Kein Code' })}${feld('memo', 'Bemerkung', g.memo, { mehr: 1 })}${zko && o ? feld('antwort', 'Antwort an das Büro', g.antwort, { mehr: 1 }) + `<fieldset class="haken"><legend>Durchgeführt</legend>${Object.entries(rwm ? K.ZKO_ANTWORTEN_RWM : K.ZKO_AUFGABEN).map(([i, t]) => `<label><input type="checkbox" data-bit="${i}" ${(+g.antwortBits || 0) >> i & 1 ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</fieldset>` : ''}</section>` : ''}
   <div id="pruef">${zeige ? pruefHtml(p) : ''}</div><button class="link rot" data-t="verwerfen">${g.art === 'bestand' ? 'Eingaben zu diesem Gerät verwerfen' : 'Gerät löschen'}</button></main>
   <footer><button class="b" data-t="geraetFertig" ${s || neuNur ? '' : 'disabled'}>Gerät fertig</button></footer>`;
@@ -194,6 +196,7 @@ function abschlussLage(a) {
   for (const n of ne) {
     const e = a.erf.ne[n.id], w = neWert(a, n);
     for (const g of e?.geraete || []) { const name = 'NE ' + n.id + ', Gerät ' + nrText(g.nr || n.geraete.find(x => x.id === g.id)?.NR), p = K.pruefeGeraet(d, a.erf, n.id, g); if (!g.ok) f.push(name + ': ' + (p.fehler[0] || 'noch nicht als fertig bestätigt.')); else if (p.fehler.length) f.push(name + ': ' + p.fehler[0]); p.hinweise.forEach(x => h.push(name + ': ' + x)); }
+    if (+w.stat === 1 || +w.stat === 3) K.pruefeNe(d, a.erf, n.id).fehler.forEach(x => f.push('NE ' + n.id + ': ' + x));
     if (a.teilFix && !w.stat) f.push('NE ' + n.id + ' ist noch offen.');
     if (n.neu && !w.name) h.push('NE ' + n.id + ': Name fehlt.');
   }
@@ -270,7 +273,9 @@ function uebernimm(t, fertig) {
   if (f === 'hkGleich') { g.hkGleich = v === '1'; g.hkNeu = v === '0'; geaendert(g); return neuMalen(); }
   if (f === 'hk.gw') { g.hk ||= {}; g.hk.gFrei = v === 'frei'; g.hk.g = v === 'frei' ? '' : v; g.hk.ahkv ||= '1'; g.hk.zeit = Date.now(); geaendert(g); return neuMalen(); }
   if (/^hk\.(lang|hoch|tief|g|h|i)$/.test(f)) { const n = K.mass(v); if (n !== null) v = n; if (fertig) t.value = v; }
-  if (f === 'status') { const w = v === 'W'; if (w) v = '1'; if (w !== !!g.wieder) { g.zt = null; g.wieder = w; } }
+  if (f === 'nrFalsch') { g.nrFalsch = v === '1'; if (!g.nrFalsch) g.nrIst = ''; geaendert(g); return neuMalen(); }
+  if (f === 'nrIst') v = v.trim().toUpperCase();
+  if (f === 'status') { const w = v === 'W', fo = v === 'F'; if (w) v = '1'; if (fo) v = '2'; if (fo !== !!g.fort) { g.fort = fo; g.grund = ''; if (fo) { Object.assign(g, { stand: '', ohneStand: '', stichWert: '', stichDatum: '', stichNein: false, nrFalsch: false, nrIst: '' }); if ((o?.TYP || g.typ) === '100') g.grund = 'Heizkörpertausch ohne Altgerät'; } } if (w !== !!g.wieder) { g.zt = null; g.wieder = w; } }
   if (/(^|\.)nr$/.test(f)) { v = v.trim() ? K.geraeteNr(v, rwm) : ''; const p = f.slice(0, -2) + 'barcode', alt = hol(g, p); if (alt && K.geraeteNr(K.barcode(alt)?.nr || '', rwm) !== v) setz(g, p, ''); const w = $(`[data-tipp="${f.slice(0, -2)}"]`); if (w) w.hidden = !v || !!hol(g, p); }
   if (/(^|\.)(stand|stichWert)$/.test(f)) { const n = K.stand(v); if (n !== null) v = n; if (fertig) t.value = v; }
   if (f.startsWith('fm.')) { const F = Object.fromEntries((g.hk?.fm || '').split(';').filter(Boolean).map(x => x.split('='))); F[f.slice(3)] = v; setz(g, 'hk.fm', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => 'F' + i).concat('X1').filter(k => F[k]).map(k => k + '=' + F[k] + ';').join('')); }
@@ -465,6 +470,7 @@ const TUN = {
     const a = auftrag(), nr = hier().ne, n = neListe(a).find(x => x.id === nr), e = erfNe(a, nr), f = neFortschritt(a, n);
     if (e.geraete.some(g => !g.ok)) return melde('Ein Gerät ist angefangen, aber noch nicht fertig.', 'schlecht');
     if (+e.stat > 0) return zurueck();
+    const fehlt = K.pruefeNe(lese(a), a.erf, nr).fehler; if (fehlt.length) return melde(fehlt.join(' '), 'schlecht');
     const ab = s => { Object.assign(e, { stat: s, datum: K.datumZeit(new Date()), code: e.code ?? '', memo: e.memo ?? '' }); merke(a, true); zurueck(); };
     if (f.ist >= f.soll) return ab(1);
     if (!e.code && !(e.memo || '').trim()) return melde('Es sind noch ' + (f.soll - f.ist) + ' Geräte offen. Bitte Code oder Bemerkung angeben.', 'schlecht');

@@ -7,7 +7,7 @@
   Aufruf:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\MPS\absys-sync\montage-ausgang.ps1" -Test   (nur anzeigen)
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\MPS\absys-sync\montage-ausgang.ps1"         (normaler Lauf)
-  Optional in absys-sync.json:  "adresse_ausgang" (sonst wird sie aus "adresse" abgeleitet), "foto_ordner" (Ordner Bilder, Pflicht für den normalen Lauf)
+  Optional in absys-sync.json:  "adresse_ausgang" (sonst wird sie aus "adresse" abgeleitet), "foto_ordner" (sonst der Ordner Bilder neben Import)
 #>
 param([switch]$Test, [string]$Config = (Join-Path $PSScriptRoot 'absys-sync.json'))
 $ErrorActionPreference = 'Stop'
@@ -36,14 +36,16 @@ try {
   $a = $UTF8.GetString($web.DownloadData($adresse)) | ConvertFrom-Json
   $ziel = $a.konfig.import_auftrag; if (-not $ziel) { $ziel = $cfg.import_auftrag }
   if (-not $ziel -or -not (Test-Path -LiteralPath $ziel -PathType Container)) { throw "Importordner nicht erreichbar: $ziel" }
-  $fotoZiel = $a.konfig.foto_ordner; if (-not $fotoZiel) { $fotoZiel = $cfg.foto_ordner }; 
+  $fotoZiel = $a.konfig.foto_ordner; if (-not $fotoZiel) { $fotoZiel = $cfg.foto_ordner }
+  # Üblicher Aufbau: X:\AbSysApp\Import\Auftrag und X:\AbSysApp\Bilder
+  if (-not $fotoZiel) { $fotoZiel = Join-Path (Split-Path -Parent (Split-Path -Parent $ziel.TrimEnd('\', '/'))) 'Bilder' }
   $fotoOk = $fotoZiel -and (Test-Path -LiteralPath $fotoZiel -PathType Container)
-  if (-not $Test -and -not $fotoOk) { throw "Fotoordner nicht eingestellt oder nicht erreichbar: $fotoZiel. Bitte 'foto_ordner' in absys-sync.json eintragen (Lauf mit -Test zeigt, wo die Bilder liegen)." }
+  if (-not $Test -and -not $fotoOk) { throw "Fotoordner nicht erreichbar: $fotoZiel. Bitte 'foto_ordner' in absys-sync.json eintragen (Lauf mit -Test zeigt, wo die Bilder liegen)." }
   $rueck = @($a.rueck | Where-Object { $_ })
 
   if ($Test) {
     Log ('Test: Verbindung OK. XML nach ' + $ziel)
-    Log ('Test: Fotos nach ' + $(if ($fotoOk) { $fotoZiel } elseif ($fotoZiel) { $fotoZiel + ' (NICHT erreichbar)' } else { 'noch nicht eingestellt (foto_ordner)' }))
+    Log ('Test: Fotos nach ' + $(if ($fotoOk) { $fotoZiel } else { $fotoZiel + ' (NICHT erreichbar)' }))
     Log ('Test: ' + $rueck.Count + ' Rückläufer warten.')
     foreach ($r in $rueck) { Log ('Test:   ' + $r.datei + ' mit ' + @($r.fotos | Where-Object { $_ }).Count + ' Fotos') }
     # Wo liegen die Fotos der bisherigen App? Dort erwartet AbSys sie vermutlich auch künftig.

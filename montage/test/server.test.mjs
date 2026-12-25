@@ -82,8 +82,8 @@ test('Edge Function und Server-Skript legen XML und Fotos ab', async t => {
   mkdirSync(join(ordner, 'Bilder')); writeFileSync(join(ordner, 'Bilder', 'ZTA-A-2026-0001-1.jpg'), 'x');
   const lauf = (...a) => new Promise(ok => execFile(process.env.PWSH, ['-NoProfile', '-File', join(ordner, 'montage-ausgang.ps1'), ...a], { env: { ...process.env, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1', HTTP_PROXY: '', http_proxy: '' } }, (e, o, f) => ok({ code: e?.code || 0, o: o + f })));
   const probe = await lauf('-Test'); assert.equal(probe.code, 0, probe.o); assert.match(probe.o, /1 Rückläufer/); assert.match(probe.o, /Vorhandene Montagefotos: 1 in .*Bilder/); assert.deepEqual(readdirSync(imp), ['Data']);
-  assert.match(probe.o, /noch nicht eingestellt/); const ohne = await lauf(); assert.equal(ohne.code, 1); assert.match(ohne.o, /Fotoordner nicht eingestellt/); assert.deepEqual(readdirSync(imp), ['Data']);
-  const bilder = join(ordner, 'Bilder'), zeile = async d => (await db.query('select * from montage_rueck where datei = $1', [d])).rows[0]; await db.query(`update konfig set wert = $1 where schluessel = 'absys'`, [JSON.stringify({ import_auftrag: imp, foto_ordner: bilder })]);
+  assert.match(probe.o, /Fotos nach .*Bilder\s/); const setzeOrdner = o => db.query(`update konfig set wert = $1 where schluessel = 'absys'`, [JSON.stringify({ import_auftrag: imp, foto_ordner: o })]); await setzeOrdner(join(ordner, 'gibtsnicht')); const ohne = await lauf(); assert.equal(ohne.code, 1); assert.match(ohne.o, /Fotoordner nicht erreichbar/); assert.deepEqual(readdirSync(imp), ['Data']);
+  const bilder = join(ordner, 'Bilder'), zeile = async d => (await db.query('select * from montage_rueck where datei = $1', [d])).rows[0]; await setzeOrdner('');
   await als(B1, `select montage_entscheiden($1,'manuell','in AbSys eingetragen')`, [hand.id]);
   const echt = await lauf(); assert.equal(echt.code, 0, echt.o); assert.deepEqual(readdirSync(imp).sort(), ['Data', r.datei].sort()); assert.match(echt.o, /von Hand erledigt/); assert.equal((await zeile(gehalten.datei)).status, 'pruefung');
   // Fotos liegen lokal und sind aus der Cloud verschwunden

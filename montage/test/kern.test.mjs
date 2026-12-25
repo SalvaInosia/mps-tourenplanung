@@ -50,6 +50,20 @@ test('Stichtagswert und Heizkörper', () => {
   const rad = { ...hk, grp: '5', lang: '1200' }; assert.match(K.pruefeAufmass(rad).join(), /Anzahl der Glieder/); assert.deepEqual(K.pruefeAufmass({ ...rad, lang: '20' }), []);
   assert.equal(K.mass('33,3'), '33.3'); assert.equal(K.mass('50 of'), null);
 });
+test('Altgeräte müssen geklärt sein: nicht vorhanden, andere Nummer, anderer Grund', () => {
+  const a = K.leseAuftrag(DEMO_AUFTRAG), id = '0001-100-000008801', p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { art: 'bestand', id, typ: '100', datum: d, fotos: bild, ...x }), fort = { status: '2', fort: true, ausbau: '15.01.2027', grund: 'Heizkörpertausch ohne Altgerät' };
+  assert.deepEqual(p(fort).fehler, []); assert.deepEqual(arten(p(fort)), ['fort']); assert.match(p({ ...fort, fotos: [] }).fehler.join(), /Foto der Stelle/);
+  assert.match(p({ status: '5', code: 'M001', memo: 'x' }).fehler.join(), /Grund wählen/); assert.match(p({ status: '5', warum: 'Anderer Grund' }).fehler.join(), /beschreiben/); assert.deepEqual(p({ status: '5', warum: 'Nutzer lehnt ab' }).fehler, []);
+  assert.match(p({ status: '4', nrFalsch: true }).fehler.join(), /Tatsächliche Nummer/); assert.deepEqual(arten(p({ status: '4', nrFalsch: true, nrIst: '9999' })), ['nummer']);
+  // Neue ohne Vorgänger: jedes alte Gerät derselben Art braucht eine Angabe
+  const neu = { art: 'neu', id: 'n', typ: '100', nr: '055555555', ok: true }, ne = g => K.pruefeNe(a, { ne: { '0001': { geraete: g } } }, '0001');
+  assert.match(ne([neu]).fehler.join(), /8801/); const g = { art: 'bestand', id, ok: true, datum: d, ...fort }, r = ne([neu, g]); assert.deepEqual(r.fehler, []); assert.equal(r.zeilen.find(z => z.typ === '100').nach, 1);
+  const x = K.erzeugeRuecklauf(DEMO_AUFTRAG, { ne: { '0001': { datum: d, stat: 1, geraete: [g] } } }, opt).xml; assert.match(x, /nicht mehr vorhanden, vor Ort geprüft/); assert.match(x, /<AUSBAU>15\.01\.2027<\/AUSBAU>\s*<FAKTOR>/);
+});
+test('Platzhalter aus AbSys', () => {
+  const a = K.leseAuftrag(DEMO_AUFTRAG.replaceAll('000008801', '00000001#')), p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { art: 'bestand', id: '0001-100-00000001#', typ: '100', datum: d, fotos: bild, zt: neuZt({ key: 'DEMO-HKV' }), hkGleich: true, ...x });
+  assert.match(p({ status: '3' }).fehler.join(), /Aufmaß fehlt/); assert.match(p({ status: '4' }).fehler.join(), /Tatsächliche Nummer/); assert.deepEqual(p({ status: '3', hkGleich: false, hk: { grp: '1', art: 'PKKP', lang: '1200', hoch: '600', tief: '100', g: '33.3', fotos: bild } }), { fehler: [], hinweise: [], buero: [] });
+});
 test('Bestand vorher und nachher', () => {
   const a = K.leseAuftrag(DEMO_AUFTRAG), hkv = { art: 'bestand', id: '0001-100-000008801', typ: '100', status: '5', code: 'M001', fotos: bild }, neu = { art: 'neu', id: 'n', typ: '100', nr: '055555555' }, erf = g => ({ ne: { '0001': { geraete: g } } });
   assert.deepEqual(K.pruefeNe(a, erf([tausch()]), '0001').buero, []);

@@ -17,9 +17,12 @@ Ersetzt die AbSys-App bei der Montage: Auftrag laden, Geräte tauschen, fotograf
 - Ausbaustand fehlt oder ist kleiner als die letzte Ablesung
 - anderes Gerät als geplant
 - neue Geräte ohne Vorgänger, obwohl alte als „nicht möglich“ gemeldet sind
+- altes Gerät nicht mehr vorhanden oder mit anderer Nummer vorgefunden
 - Gerätenummer gibt es schon in einer anderen Nutzeinheit
 - zweiter Rückläufer zum selben Auftrag
 - Altgerät wieder montiert. **Die Übergabe dieser XML ist gesperrt**, bis ein Testimport in AbSys bestätigt ist. Danach in `konfig` den Schlüssel `montage_wieder_frei` auf `ja` setzen.
+
+Werden neue Geräte ohne Vorgänger eingebaut, lässt sich die Nutzeinheit erst abschließen, wenn zu jedem alten Gerät derselben Art eine Angabe vorliegt. „Nicht mehr vorhanden“ wird als Ausbau ohne Stand (STATUS 2) gemeldet; dass AbSys das richtig übernimmt, muss der Testimport noch zeigen. Platzhalter aus AbSys (`00000001#`) werden durch das neue Gerät ersetzt.
 
 Regeln für den Monteur stehen in `pruefeGeraet`, `pruefeAufmass` und `pruefeNe` in `src/kern.js`. Die letzten beiden Punkte erkennt der Server auch selbst, die übrigen meldet die App.
 
@@ -34,7 +37,7 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 3. **App:** Inhalt von `dist/` im Vercel-Projekt der Tourenplanung unter `/montage/` ablegen. Die Büroseite ist dann `/montage/buero.html` (nur Rollen `buero` und `verwalter`). Anmeldung und Verbindungsdaten werden mitbenutzt.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
 5. **Monteure:** In der Tourenplanung muss beim Benutzer die Ressource und bei der Ressource die AbSys-Nummer stehen.
-6. **Server-Skript:** `montage-ausgang.ps1` neben `absys-sync.ps1` legen, zuerst mit `-Test` starten. Der Test zeigt auch, in welchem Ordner die Fotos der bisherigen App liegen. Diesen Ordner in `absys-sync.json` als `"foto_ordner"` eintragen, ohne ihn übergibt das Skript nichts. Danach als geplante Aufgabe einrichten, z. B. alle 5 Minuten.
+6. **Server-Skript:** `montage-ausgang.ps1` neben `absys-sync.ps1` legen, zuerst mit `-Test` starten. Der Test zeigt auch, in welchem Ordner die Fotos der bisherigen App liegen. Ohne Angabe nimmt das Skript den Ordner `Bilder` neben `Import` (`X:\AbSysApp\Bilder`), sonst in `absys-sync.json` als `"foto_ordner"` eintragen. Ist der Ordner nicht erreichbar, übergibt es nichts. Danach als geplante Aufgabe einrichten, z. B. alle 5 Minuten.
 7. **Probelauf:** Einen Auftrag komplett mit der App bearbeiten und in AbSys einlesen, bevor die alte App abgeschaltet wird. Denselben Auftrag nicht in beiden Apps bearbeiten.
 
 ## Grenzen

@@ -1,5 +1,5 @@
 // Hält die App ohne Netz startbereit. Gilt nur für den Ordner der Montage-App.
-const N = 'mps-montage-5e92fafe5914', D = ['./', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const N = 'mps-montage-28b94c5c35dd', D = ['./', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(N).then(c => c.addAll(D)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('mps-montage-') && x !== N).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
