@@ -410,6 +410,8 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
       if (!rwm) {
         if (!g.stand) { if (!g.ohneStand) f.push('Ausbaustand fehlt. Ist er nicht feststellbar, bitte den Grund wählen.'); else b.push({ art: 'stand', text: 'Kein Ausbaustand: ' + g.ohneStand }); } else std(g.stand, 'Ausbaustand');
         if (original?.ABL_STD && g.stand && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' });
+        // Zähler: sprunghafter Anstieg gegenüber dem letzten Jahresverbrauch (bei 125 echten Ausbauten 6 Treffer)
+        if (['200', '300', '400'].includes(typ) && original?.ABL_STD && g.stand && stand(g.stand)) { const seit = +stand(g.stand) - +original.ABL_STD, jahr = original.ABL_V_STD ? +original.ABL_STD - +original.ABL_V_STD : 0; if (seit > Math.max(50, 5 * jahr)) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist auffällig hoch (letzte Ablesung ' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' }); }
         if (hatStichtag(typ) && !g.stichNein) { if (!g.stichWert) f.push('Stichtagswert fehlt. Ist er nicht ablesbar, bitte ankreuzen.'); else if (!g.stichDatum) f.push('Stichtag fehlt.'); }
       }
     }

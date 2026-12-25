@@ -78,6 +78,10 @@ test('Wiedermontage mit A-Nummer aus dem Büro, schon ersetztes Gerät', () => {
   const x = K.erzeugeRuecklauf(X, { ne: { '0001': { datum: d, stat: 1, geraete: [g({ wieder: true }, { nr: '012345678' })] } } }, opt).xml; assert.match(x, /<NR>A12345678<[\s\S]*<AA_ZT_METER ID="0001-400-012345678">/);
   const b = K.leseAuftrag(DEMO_AUFTRAG); b.ne[0].geraete.find(q => q.NR === '000004711').ersetzt = '55555555 '.trim(); assert.ok(arten(K.pruefeGeraet(b, { ne: {} }, '0001', tausch())).includes('ersatz'));
 });
+test('Auffällig hoher Ausbaustand', () => {
+  const p = (std, vj, s) => { const a = K.leseAuftrag(DEMO_AUFTRAG); Object.assign(a.ne[0].geraete.find(x => x.id === tausch().id), { ABL_STD: std, ABL_V_STD: vj, ABL_DATE: '31.12.2026' }); return K.pruefeGeraet(a, { ne: {} }, '0001', { ...tausch(), stand: s }).buero.map(x => x.text).join(); };
+  assert.match(p('40.000', '27.000', '480.000'), /auffällig hoch/); assert.doesNotMatch(p('40.000', '27.000', '55.000'), /auffällig/); assert.match(p('40.000', '27.000', '30.000'), /kleiner/);
+});
 test('Nicht angetroffen steht an jedem offenen Gerät', () => {
   const n = K.leseAuftrag(DEMO_AUFTRAG).ne[0], g = tausch(), tm = [{ date: '01.01.2027 08:00:00', code: 'N001', memo: '' }, { date: d, code: 'N001', memo: '' }], bau = (stat, geraete, o) => K.erzeugeRuecklauf(DEMO_AUFTRAG, { ne: { [n.id]: { datum: d, stat, code: 'N001', memo: 'Zettel', tm, geraete } } }, { ...opt, ...o }).xml;
   const nach = K.leseAuftrag(bau(2, [g])).ne[0].geraete.filter(x => x.tag === 'AA_METER');
