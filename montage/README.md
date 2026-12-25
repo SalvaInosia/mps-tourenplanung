@@ -45,6 +45,10 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 6. **Server-Skript:** `montage-ausgang.ps1` neben `absys-sync.ps1` legen, zuerst mit `-Test` starten. Der Test zeigt auch, in welchem Ordner die Fotos der bisherigen App liegen. Ohne Angabe nimmt das Skript den Ordner `Bilder` neben `Import` (`X:\AbSysApp\Bilder`), sonst in `absys-sync.json` als `"foto_ordner"` eintragen. Ist der Ordner nicht erreichbar, übergibt es nichts. Danach als geplante Aufgabe einrichten, z. B. alle 5 Minuten.
 7. **Probelauf:** Einen Auftrag komplett mit der App bearbeiten und in AbSys einlesen, bevor die alte App abgeschaltet wird. Denselben Auftrag nicht in beiden Apps bearbeiten.
 
+## Offen, später umsetzen
+
+- [ ] **Testimport Stufe 5, Wiedermontage mit A** (braucht den AbSys-Rechner). Zu klären: Klappt der Tausch `A12345678` → `12345678`, wenn das A schon im Auftrag steht, und auch, wenn das Büro es erst nach der Montage setzt? Bis dahin bleiben Wiedermontagen ohne A gesperrt (`montage_wieder_frei`); solche mit A im Auftrag hält das Büro an und trägt sie von Hand ein.
+
 ## Grenzen
 
 - Prüfung Rauchmelder (RMP) ist gesperrt, es gibt dafür keine echte Beispieldatei. Tausch Rauchmelder (RTA, RTN) ist nach dem Aufbau der alten App umgesetzt, aber nicht mit echten Rückläufern verglichen.
