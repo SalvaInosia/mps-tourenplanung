@@ -22,7 +22,7 @@ Ersetzt die AbSys-App bei der Montage: Auftrag laden, Geräte tauschen, fotograf
 - zweiter Rückläufer zum selben Auftrag
 - Altgerät wieder montiert. **Die Übergabe dieser XML ist gesperrt**, bis ein Testimport in AbSys bestätigt ist. Danach in `konfig` den Schlüssel `montage_wieder_frei` auf `ja` setzen.
 
-Werden neue Geräte ohne Vorgänger eingebaut, lässt sich die Nutzeinheit erst abschließen, wenn zu jedem alten Gerät derselben Art eine Angabe vorliegt. „Nicht mehr vorhanden“ wird als Ausbau ohne Stand (STATUS 2) gemeldet; dass AbSys das richtig übernimmt, muss der Testimport noch zeigen. Platzhalter aus AbSys (`00000001#`) werden durch das neue Gerät ersetzt.
+Werden neue Geräte ohne Vorgänger eingebaut, lässt sich die Nutzeinheit erst abschließen, wenn zu jedem alten Gerät derselben Art eine Angabe vorliegt. „Nicht mehr vorhanden“ wird als Ausbau ohne Stand (STATUS 2) gemeldet, AbSys beendet das Gerät damit (Testimport 25.12.2026). STATUS 3 („nur neues Gerät“) bietet die App nicht an: AbSys lässt das alte Gerät dabei aktiv. Platzhalter aus AbSys (`00000001#`) werden deshalb als Austausch ohne Stand (STATUS 1) gemeldet.
 
 Regeln für den Monteur stehen in `pruefeGeraet`, `pruefeAufmass` und `pruefeNe` in `src/kern.js`. Die letzten beiden Punkte erkennt der Server auch selbst, die übrigen meldet die App.
 

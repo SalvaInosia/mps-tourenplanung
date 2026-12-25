@@ -62,7 +62,7 @@ test('Altgeräte müssen geklärt sein: nicht vorhanden, andere Nummer, anderer 
 });
 test('Platzhalter aus AbSys', () => {
   const a = K.leseAuftrag(DEMO_AUFTRAG.replaceAll('000008801', '00000001#')), p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { art: 'bestand', id: '0001-100-00000001#', typ: '100', datum: d, fotos: bild, zt: neuZt({ key: 'DEMO-HKV' }), hkGleich: true, ...x });
-  assert.match(p({ status: '3' }).fehler.join(), /Aufmaß fehlt/); assert.match(p({ status: '4' }).fehler.join(), /Tatsächliche Nummer/); assert.deepEqual(p({ status: '3', hkGleich: false, hk: { grp: '1', art: 'PKKP', lang: '1200', hoch: '600', tief: '100', g: '33.3', fotos: bild } }), { fehler: [], hinweise: [], buero: [] });
+  const n = { status: '1', leer: true, ausbau: '15.01.2027', grund: 'Modernisierung' }; assert.match(p(n).fehler.join(), /Aufmaß fehlt/); assert.match(p({ status: '3' }).fehler.join(), /beendet werden/); assert.match(p({ ...n, leer: false }).fehler.join(), /Tatsächliche Nummer/); assert.match(p({ status: '4' }).fehler.join(), /Tatsächliche Nummer/); assert.deepEqual(p({ ...n, hkGleich: false, hk: { grp: '1', art: 'PKKP', lang: '1200', hoch: '600', tief: '100', g: '33.3', fotos: bild } }), { fehler: [], hinweise: [], buero: [] });
 });
 test('Bestand vorher und nachher', () => {
   const a = K.leseAuftrag(DEMO_AUFTRAG), hkv = { art: 'bestand', id: '0001-100-000008801', typ: '100', status: '5', code: 'M001', fotos: bild }, neu = { art: 'neu', id: 'n', typ: '100', nr: '055555555' }, erf = g => ({ ne: { '0001': { geraete: g } } });

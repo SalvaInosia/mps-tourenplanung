@@ -239,7 +239,7 @@ function ztMeter(g, z, ne, mita) {
   return k;
 }
 const antwort = (k, g) => { for (const [t, w] of [['ANTWORTM', mehrzeilig(g.antwort)], ['ANTWORTB', g.antwortBits ? String(g.antwortBits) : '']]) if (w && !setze(k, t, w)) vor(k, 'MITA_NR', [el(t, w)]); };
-const memoText = g => [g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
+const memoText = g => [g.leer && +g.status === 1 ? 'Vorher kein Gerät vorhanden, Platzhalter ersetzt' : '', g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
 const tauscht = s => +s === 1 || +s === 3;
 
 function bestandMeter(k, g, ne, mita) {
@@ -371,20 +371,24 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
   const std = (x, name) => { if (x && stand(x) === null) f.push(name + ' ist keine gültige Zahl.'); };
   const dat = (x, name) => { if (x && !istDatum(x)) f.push(name + ' ist kein gültiges Datum.'); };
   dat(g.ausbau, 'Ausbaudatum'); dat(g.stichDatum, 'Stichtag'); std(g.stichWert, 'Stichtagswert');
-  const neu = einbauNeu ? g : tauscht(s) ? g.zt || {} : null, wieder = !!g.wieder && s === 1, fort = !!g.fort && s === 2, platz = istPlatzhalter(original?.NR);
+  const neu = einbauNeu ? g : tauscht(s) ? g.zt || {} : null, wieder = !!g.wieder && s === 1, fort = !!g.fort && s === 2, platz = istPlatzhalter(original?.NR), leer = !!g.leer && s === 1 && platz;
 
   if (!einbauNeu) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
     if (g.art === 'alt' && nrLeer(g.nr)) f.push('Gerätenummer des alten Geräts fehlt.');
     if (g.art === 'alt' && auftrag.ne.find(n => n.id === nr)?.geraete.some(x => x.TYP === typ && x.NR === g.nr)) f.push('Gerät ' + kurzNr(g.nr) + ' steht schon im Auftrag. Bitte dort bearbeiten.');
+    // Testimport 25.12.2026: Bei STATUS 3 bleibt das alte Gerät in AbSys aktiv, die Einheit hätte dann beide
+    if (s === 3) f.push('Ein vorhandenes Gerät muss beendet werden. Bitte Ausbau oder „Nicht mehr vorhanden“ wählen; zusätzliche Geräte als „Neues Gerät ohne Vorgänger“ aufnehmen.');
     if (platz && wieder) f.push('Im Auftrag steht nur ein Platzhalter. Bitte das vorhandene Gerät mit seiner Nummer als „Altes Gerät“ aufnehmen.');
-    if (g.nrFalsch && !g.nrIst || platz && !g.nrIst && !fort && (s === 1 || s === 2 || s === 4)) f.push('Tatsächliche Nummer des alten Geräts fehlt.');
+    if (g.nrFalsch && !g.nrIst || platz && !g.nrIst && !fort && !leer && (s === 1 || s === 2 || s === 4)) f.push('Tatsächliche Nummer des alten Geräts fehlt.');
     if (g.nrIst && !platz) b.push({ art: 'nummer', text: 'Altes Gerät hat vor Ort eine andere Nummer: ' + kurzNr(g.nrIst) + ' statt ' + kurzNr(original?.NR || g.nr) });
     if (fort) {
       if (!g.ausbau) f.push('Datum fehlt.');
       if (!g.grund) f.push('Ausbaugrund fehlt.');
       if (!hatFoto(g.fotos)) f.push('Foto der Stelle fehlt, an der das Gerät war.');
       if (!platz) b.push({ art: 'fort', text: kurzNr(original?.NR || g.nr) + ' nicht mehr vorhanden, Ausbau ohne Stand' + (original?.ABL_STD ? ' (letzte Ablesung ' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' : '') });
+    } else if (leer) {
+      if (!g.ausbau) f.push('Einbaudatum fehlt.');
     } else if (s === 1 || s === 2) {
       if (!g.ausbau) f.push('Ausbaudatum fehlt.');
       if (!g.grund) f.push('Ausbaugrund fehlt.');
