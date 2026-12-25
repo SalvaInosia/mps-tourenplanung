@@ -29,7 +29,7 @@ export const stammdaten = () => rpc('montage_stammdaten');
 export const setzeStammdaten = d => rpc('montage_stammdaten_setzen', { p_daten: d });
 export async function sende(rueck, holeFoto) {
   const ordner = rueck.datei.replace(/\.XML$/i, '');
-  for (const f of rueck.fotos) {
+  for (const f of [...rueck.fotos, ...(rueck.unterschriften || []).map(u => u.f)]) {
     if (rueck.hoch?.includes(f)) continue;
     const x = await holeFoto(f);
     if (!x) throw new Error('Foto ' + f + ' fehlt auf diesem Gerät.');
@@ -37,5 +37,23 @@ export async function sende(rueck, holeFoto) {
     if (error && !/exist|duplicate/i.test(error.message)) throw new Error('Foto-Übertragung: ' + error.message);
     (rueck.hoch ||= []).push(f);
   }
-  return rpc('montage_abgeben', { p_auftrag_id: rueck.serverId ?? null, p_datei: rueck.datei, p_inhalt: rueck.xml, p_fotos: rueck.fotos, p_monteur: rueck.mitaNr, p_teil: !!rueck.teil, p_rest: rueck.rest || null });
+  return rpc('montage_abgeben', { p_auftrag_id: rueck.serverId ?? null, p_datei: rueck.datei, p_inhalt: rueck.xml, p_fotos: rueck.fotos, p_monteur: rueck.mitaNr, p_teil: !!rueck.teil, p_rest: rueck.rest || null, p_pruefung: rueck.pruefung || [], p_erf: rueck.erf || null, p_unterschriften: rueck.unterschriften || [] });
 }
+export const rueckstand = nr => rpc('montage_rueckstand', { p_monteur: nr });
+
+// ───────── Büro ─────────
+const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am';
+export async function rueckListe() {
+  const { data, error } = await mitZeit(sb.from('montage_rueck').select(SPALTEN).order('id', { ascending: false }).limit(300)); if (error) throw new Error(error.message);
+  // Wartende dürfen nie aus der Liste fallen, auch wenn sie alt sind
+  const w = await mitZeit(sb.from('montage_rueck').select(SPALTEN).in('status', ['pruefung', 'offen']).order('id').limit(1000)); if (w.error) throw new Error(w.error.message);
+  return [...new Map([...w.data, ...data].map(x => [x.id, x])).values()];
+}
+export async function rueckDetail(id) {
+  const { data, error } = await mitZeit(sb.from('montage_rueck').select('id,inhalt,erf,fotos,unterschriften,auftrag_id,xml_eingang(inhalt)').eq('id', id).single()); if (error) throw new Error(error.message); return data;
+}
+export async function fotoLinks(datei, fotos) {
+  if (!fotos.length) return new Map(); const o = datei.replace(/\.XML$/i, '') + '/', { data, error } = await mitZeit(sb.storage.from('montage-fotos').createSignedUrls(fotos.map(f => o + f), 3600));
+  if (error) throw new Error(error.message); return new Map(data.map((x, i) => [fotos[i], x.signedUrl]).filter(x => x[1]));
+}
+export const entscheide = (id, was, notiz) => rpc('montage_entscheiden', { p_id: id, p_was: was, p_notiz: notiz || '' });

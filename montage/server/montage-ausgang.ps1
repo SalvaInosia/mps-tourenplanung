@@ -7,7 +7,7 @@
   Aufruf:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\MPS\absys-sync\montage-ausgang.ps1" -Test   (nur anzeigen)
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\MPS\absys-sync\montage-ausgang.ps1"         (normaler Lauf)
-  Optional in absys-sync.json:  "adresse_ausgang" (sonst wird sie aus "adresse" abgeleitet), "foto_ordner" (sonst Importordner)
+  Optional in absys-sync.json:  "adresse_ausgang" (sonst wird sie aus "adresse" abgeleitet), "foto_ordner" (Ordner Bilder, Pflicht für den normalen Lauf)
 #>
 param([switch]$Test, [string]$Config = (Join-Path $PSScriptRoot 'absys-sync.json'))
 $ErrorActionPreference = 'Stop'
@@ -36,12 +36,14 @@ try {
   $a = $UTF8.GetString($web.DownloadData($adresse)) | ConvertFrom-Json
   $ziel = $a.konfig.import_auftrag; if (-not $ziel) { $ziel = $cfg.import_auftrag }
   if (-not $ziel -or -not (Test-Path -LiteralPath $ziel -PathType Container)) { throw "Importordner nicht erreichbar: $ziel" }
-  $fotoZiel = $a.konfig.foto_ordner; if (-not $fotoZiel) { $fotoZiel = $cfg.foto_ordner }; if (-not $fotoZiel) { $fotoZiel = $ziel }
-  if (-not (Test-Path -LiteralPath $fotoZiel -PathType Container)) { throw "Fotoordner nicht erreichbar: $fotoZiel" }
+  $fotoZiel = $a.konfig.foto_ordner; if (-not $fotoZiel) { $fotoZiel = $cfg.foto_ordner }; 
+  $fotoOk = $fotoZiel -and (Test-Path -LiteralPath $fotoZiel -PathType Container)
+  if (-not $Test -and -not $fotoOk) { throw "Fotoordner nicht eingestellt oder nicht erreichbar: $fotoZiel. Bitte 'foto_ordner' in absys-sync.json eintragen (Lauf mit -Test zeigt, wo die Bilder liegen)." }
   $rueck = @($a.rueck | Where-Object { $_ })
 
   if ($Test) {
-    Log ('Test: Verbindung OK. XML nach ' + $ziel + ', Fotos nach ' + $fotoZiel)
+    Log ('Test: Verbindung OK. XML nach ' + $ziel)
+    Log ('Test: Fotos nach ' + $(if ($fotoOk) { $fotoZiel } elseif ($fotoZiel) { $fotoZiel + ' (NICHT erreichbar)' } else { 'noch nicht eingestellt (foto_ordner)' }))
     Log ('Test: ' + $rueck.Count + ' Rückläufer warten.')
     foreach ($r in $rueck) { Log ('Test:   ' + $r.datei + ' mit ' + @($r.fotos | Where-Object { $_ }).Count + ' Fotos') }
     # Wo liegen die Fotos der bisherigen App? Dort erwartet AbSys sie vermutlich auch künftig.
@@ -65,6 +67,11 @@ try {
     $tmp = $pfad + '.teil'
     [IO.File]::WriteAllBytes($tmp, $b); [IO.File]::Move($tmp, $pfad)
   }
+  $daten = Join-Path $ziel 'Data'
+  # Empfangskontrolle: AbSys verschiebt eingelesene Dateien nach Data. Was dort fehlt, sieht das Büro als „nicht eingelesen“.
+  foreach ($w in @($a.warten | Where-Object { $_ })) {
+    try { if (Test-Path -LiteralPath (Join-Path $daten $w.datei)) { Quittung @{ id = $w.id; eingelesen = $true }; Log ($w.datei + ' von AbSys eingelesen.') } } catch { Log ('Empfangskontrolle ' + $w.datei + ': ' + $_.Exception.Message) }
+  }
   foreach ($r in $rueck) {
     try {
       if ($r.datei -cnotmatch '^[A-Z]{3}-[A-Za-z0-9-]{3,40}_\d{4}(-\d\d){5}\.XML$') { throw 'Unerlaubter Dateiname.' }
@@ -74,8 +81,7 @@ try {
         $bild = (New-Object Net.WebClient).DownloadData($f.url); LegeAb $bild $fotoZiel $f.name
       }
       # Die Auftragsdatei zuletzt, damit die Fotos beim Einlesen schon da sind
-      $daten = Join-Path $ziel 'Data'
-      if (Test-Path -LiteralPath (Join-Path $daten $r.datei)) { Log ($r.datei + ' ist in AbSys schon eingelesen.') } else { LegeAb ($UTF8.GetBytes($r.inhalt)) $ziel $r.datei }
+      if (-not $r.inhalt) { Log ($r.datei + ' wurde im Büro von Hand erledigt, nur Fotos übergeben.') } elseif (Test-Path -LiteralPath (Join-Path $daten $r.datei)) { Log ($r.datei + ' ist in AbSys schon eingelesen.') } else { LegeAb ($UTF8.GetBytes($r.inhalt)) $ziel $r.datei }
       Quittung @{ id = $r.id; ok = $true }
       Log ($r.datei + ' abgelegt, Fotos: ' + $fotos.Count)
     } catch {

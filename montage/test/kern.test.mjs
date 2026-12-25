@@ -26,10 +26,47 @@ test('Teilabschluss trennt fertige und offene Nutzeinheiten ohne Überschneidung
 test('Gesperrte Fälle: Prüfauftrag, fehlende Monteur-Nummer, defekte Datei', () => {
   assert.throws(() => K.erzeugeRuecklauf(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>4<'), K.leer(), opt), /nicht unterstützt/); assert.throws(() => K.erzeugeRuecklauf(DEMO_AUFTRAG, K.leer(), { ...opt, mitaNr: '' }), /Monteur-Nummer/); assert.throws(() => K.leseAuftrag(DEMO_AUFTRAG.slice(0, 900)), /unvollständig/);
 });
-test('Pflichtangaben und Warnungen', () => {
-  const a = K.leseAuftrag(DEMO_AUFTRAG), p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { ...tausch(), ...x });
-  assert.deepEqual(p({}).fehler, []); assert.match(p({ stand: '' , memo: '' }).fehler.join(), /Ausbaustand/); assert.match(p({ stand: '10.000' }).hinweise.join(), /kleiner/); assert.match(p({ status: '5', memo: '' }).fehler.join(), /Warum/); assert.match(p({ zt: { ...tausch().zt, nr: '000004712', } }).fehler.join(''), /^$/); assert.match(p({ zt: { ...tausch().zt, nr: '000004711' } }).fehler.join(), /dieselbe Nummer/);
+const bild = [{ f: 'ZTA-A-2026-9001-2.jpg', d }], neuZt = x => ({ ...tausch().zt, fotos: bild, key: 'DEMO-KWZ-80', ...x });
+const pruef = (x = {}, zt = {}, erf = { ne: {} }) => K.pruefeGeraet(K.leseAuftrag(DEMO_AUFTRAG), erf, '0001', { ...tausch(), zt: neuZt(zt), ...x });
+const arten = p => p.buero.map(x => x.art);
+test('Pflichtangaben halten das Gerät offen', () => {
+  assert.deepEqual(pruef(), { fehler: [], hinweise: [], buero: [] });
+  for (const [x, zt, r] of [[{ stand: '' }, {}, /Ausbaustand fehlt/], [{ fotos: [] }, {}, /alten Gerät mit Stand/], [{ status: '5', memo: '' }, {}, /Warum/], [{ status: '5', fotos: [] }, {}, /Beleg/], [{}, { fotos: [] }, /neuen Gerät mit Nummer/], [{}, { barcode: '' }, /eingetippt/], [{}, { nr: '000004711' }, /wieder montiert/], [{}, { typErkannt: true }, /bestätigen/], [{}, { key: 'K1' }, /Anderes Gerät als geplant/]]) assert.match(pruef(x, zt).fehler.join(), r);
+  assert.deepEqual(pruef({}, { barcode: '', tippGrund: 'Barcode nicht lesbar' }).fehler, []);
 });
+test('Vorhandene Nummer lässt sich in der Einheit nicht neu anlegen', () => {
+  const erf = { ne: { '0001': { geraete: [] } } }, neu = { art: 'neu', id: 'n', typ: '400', datum: d, memo: '', code: '', ...neuZt({ nr: '000004711' }) };
+  assert.match(K.pruefeGeraet(K.leseAuftrag(DEMO_AUFTRAG), erf, '0001', neu).fehler.join(), /schon vorhanden/);
+  const p = K.pruefeGeraet(K.leseAuftrag(DEMO_AUFTRAG), erf, '0001', { ...neu, nr: '000004721' }); assert.doesNotMatch(p.fehler.join(), /vorhanden/); assert.ok(arten(p).includes('doppelt'));
+});
+test('Auffälliges geht ins Büro, ohne den Monteur aufzuhalten', () => {
+  for (const [x, zt, art] of [[{ stand: '10.000' }, {}, 'stand'], [{ stand: '', ohneStand: 'Nicht ablesbar' }, {}, 'stand'], [{}, { key: 'K1', abwGrund: 'Platz' }, 'geplant'], [{ wieder: true }, { nr: '000004711', barcode: '' }, 'wieder']]) { const p = pruef(x, zt); assert.deepEqual(p.fehler, []); assert.deepEqual(arten(p), [art]); }
+});
+test('Stichtagswert und Heizkörper', () => {
+  const id = '0001-100-000008801', plan = DEMO_AUFTRAG, hkv = x => K.pruefeGeraet(K.leseAuftrag(plan), { ne: {} }, '0001', { ...tausch(), id, typ: '100', stand: '700', grund: 'Heizkörpertausch', stichWert: '500', stichDatum: '31.12.2026', hkGleich: true, zt: neuZt({ key: 'DEMO-HKV' }), ...x }).fehler.join();
+  const hk = { grp: '1', art: 'PKKP', lang: '1200', hoch: '600', tief: '100', g: '33.3', ahkv: '1', fotos: bild };
+  assert.equal(hkv({}), ''); assert.match(hkv({ stichWert: '' }), /Stichtagswert fehlt/); assert.equal(hkv({ stichWert: '', stichDatum: '', stichNein: true }), ''); assert.match(hkv({ hkGleich: false }), /unverändert/);
+  assert.equal(hkv({ hkGleich: false, hk }), ''); assert.match(hkv({ hkGleich: false, hk: { ...hk, tief: 'd Profil' } }), /Bautiefe muss eine Zahl/); assert.match(hkv({ hkGleich: false, hk: { ...hk, fotos: [] } }), /Foto vom Heizkörper/);
+  const rad = { ...hk, grp: '5', lang: '1200' }; assert.match(K.pruefeAufmass(rad).join(), /Anzahl der Glieder/); assert.deepEqual(K.pruefeAufmass({ ...rad, lang: '20' }), []);
+  assert.equal(K.mass('33,3'), '33.3'); assert.equal(K.mass('50 of'), null);
+});
+test('Bestand vorher und nachher', () => {
+  const a = K.leseAuftrag(DEMO_AUFTRAG), hkv = { art: 'bestand', id: '0001-100-000008801', typ: '100', status: '5', code: 'M001', fotos: bild }, neu = { art: 'neu', id: 'n', typ: '100', nr: '055555555' }, erf = g => ({ ne: { '0001': { geraete: g } } });
+  assert.deepEqual(K.pruefeNe(a, erf([tausch()]), '0001').buero, []);
+  const p = K.pruefeNe(a, erf([hkv, neu]), '0001'); assert.deepEqual(p.zeilen.find(z => z.typ === '100'), { typ: '100', name: p.zeilen.find(z => z.typ === '100').name, vor: 1, nach: 2 }); assert.deepEqual(arten(p), ['bestand', 'vorgaenger']);
+  assert.deepEqual(arten(K.pruefeNe(a, erf([{ ...hkv, status: '2' }]), '0001')), ['bestand']);
+});
+test('Nur für das Büro bestimmte Angaben stehen nicht in der XML', () => {
+  const g = { ...tausch(), stichWert: '5', stichDatum: '31.12.2026', stichNein: true, stand: '', ohneStand: 'Gerät fehlt', zt: neuZt({ barcode: '', tippGrund: 'Kein Barcode am Gerät', abwGrund: 'GEHEIM' }) };
+  const x = K.erzeugeRuecklauf(DEMO_AUFTRAG, { memo: '', ne: { '0001': { datum: d, stat: 1, code: '', memo: '', sig: { f: 'ZTA-A-2026-9001-SIG-1.jpg' }, geraete: [g] } } }, opt).xml;
+  assert.doesNotMatch(x, /GEHEIM|Kein Barcode am|-SIG-/); assert.match(x, /Ohne Ausbaustand: Gerät fehlt/);
+});
+test('Gerätetyp aus dem Scan', () => {
+  const k = [['A', '100', 'HKVE Qundis Q-Caloric 5 (P2)'], ['F', '100', 'Fremd EHKV Typ: Qundis Q-Caloric 5 (P2)'], ['B', '100', 'HCA e2 OMS']].map(([key, typ, n]) => ({ key, typ, n })), t = (r, typ = '100') => K.erkenneTyp(r, typ, k).map(x => x.key);
+  const mitPz = n => { for (let i = 0; i < 10; i++) if (K.barcode('0' + n + i)) return '0' + n + i; return n; };
+  assert.deepEqual(t(mitPz('41812345')), ['A']); assert.deepEqual(t(mitPz('54212345')), ['B']); assert.deepEqual(t(mitPz('99912345')), []); assert.deepEqual(t(mitPz('41812345'), '400'), []);
+});
+test('Zurückgegebener Teil bleibt auf seine Einheiten beschränkt', () => { assert.deepEqual(K.leseAuftrag(K.nurNutzeinheiten(DEMO_AUFTRAG, ['0002'])).ne.map(n => n.id), ['0002']); });
 test('Zahlen, Nummern und Barcodes', () => {
   assert.equal(K.stand('1.234,5'), '1234.500'); assert.equal(K.stand('12a'), null); assert.equal(K.stand(''), ''); assert.equal(K.geraeteNr('4711'), '000004711'); assert.equal(K.barcode('0780945171').nr, '78094517'); assert.equal(K.barcode('0780945172'), null);
 });

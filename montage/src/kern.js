@@ -94,6 +94,9 @@ export const HK_ARTEN = {
   2: ['Bad'], 3: ['KV', 'LP', 'LPL', 'LPLLPL', 'LPLLPLLPL', 'LPLPL', 'P', 'PL', 'PLLP', 'PLLPL', 'PLP', 'PLPL', 'PLPLP', 'PP', 'PPP', '3PL', '3LPL', '4PL', '4LPL', '5PL', '5LPL'],
   4: ['RKV', 'FKV'], 5: ['RS', 'RR', 'RG', 'RRG', 'RA', 'RRA', 'RK', 'RP', 'Falt-RS', 'Bank', 'Schrank'], 6: ['RW', 'SHK'], 7: ['R', 'RL', 'BK', 'NK', 'BWK'],
 };
+export const SICKEN = ['25', '30', '33.3', '40', '50', '54', '60'];
+export const OHNE_STAND = ['Display leer oder defekt', 'Nicht ablesbar', 'Gerät fehlt', 'Gerät beschädigt'];
+export const TIPP_GRUND = ['Kein Barcode am Gerät', 'Barcode nicht lesbar', 'Kamera funktioniert nicht'];
 export const HK_MONTAGE = ['50', '75', '50 VL', '50 RL', '50 QR', '50 QV', '75 VL', '75 RL', '75 QR', '75 QV'];
 
 // Kennung der schreibenden App im Rücklauf. Bewusst dieselben Werte wie bisher, damit AbSys die Dateien unverändert annimmt.
@@ -114,6 +117,8 @@ export function stand(s) {
   if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
   return /^\d{1,12}(\.\d{1,6})?$/.test(t) ? Number(t).toFixed(3) : null;
 }
+// Maße: „33,3“ → „33.3“; leer bleibt leer; Text → null
+export function mass(s) { const t = String(s ?? '').trim().replace(',', '.'); return !t ? '' : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? String(Number(t)) : null; }
 export const geraeteNr = (nr, rwm) => String(nr ?? '').trim().toUpperCase().padStart(rwm ? 12 : 9, '0');
 export const kurzNr = nr => String(nr || '').replace(/^0+(?=.)/, '');
 const mehrzeilig = s => String(s ?? '').replace(/\r\n?/g, '\n');
@@ -188,6 +193,17 @@ export function barcode(roh) {
   if (e) return { nr: e[1], rwm: true, a: { DEVICE: e[1], MANU: 'EIE', STATUS: EI } };
   return null;
 }
+// Gerätetyp aus dem Scan. Zähler tragen einen Artikelcode, Heizkostenverteiler nur die Nummer (Nummernkreise aus bisherigen Montagen).
+// Ergebnis: passende Katalogeinträge; die App schlägt nur vor, der Monteur bestätigt.
+const ARTIKEL = [[/^WME5011G4311/, /^QDS MK (warm|kalt) Ista 2"/i], [/^WME501[01]G6311/, /^QDS Messkapsel (warm|kalt) Typ: Allmess UP 6000/i], [/^WME5011T1011/, /^QDS APZ.*110 ?mm/i], [/^HMR5000G5[01]20/, /WMZ Kompakt MK 2" Qn 1,5/i], [/^HMR5000G1020/, /WMZ Kompakt 110 ?mm/i], [/^HMR5000G1120/, /WMZ Kompakt (110 ?mm|1,5 Qn 110)/i], [/^HMR500(AG2195|0G2120)/, /WMZ Ultraschal 2,5 Qn 130 ?mm 5,2/i]];
+const KREISE = [[/^(409|415|418|419|780)/, /Q-?Caloric 5/i], [/^(542|543|611)/, /HCA e2/i], [/^100/, /[µμu]on ?2/i]];
+export function erkenneTyp(roh, typ, katalog, gelernt = {}) {
+  const b = barcode(roh); if (!b || !katalog) return [];
+  const da = katalog.filter(g => g.typ === String(typ)), code = b.a.PRODUCT, merk = code && da.find(g => g.key === gelernt[code + '|' + typ]);
+  if (merk) return [merk];
+  const m = code ? ARTIKEL.find(x => x[0].test(code)) : String(typ) === '100' && b.nr.length === 8 ? KREISE.find(x => x[0].test(b.nr)) : null;
+  return m ? da.filter(g => m[1].test(g.n) && !/^Fremd/i.test(g.n)) : [];
+}
 const barcodeEl = (roh, immer) => { if (!roh) return immer ? [el('BARCODE')] : []; const b = barcode(roh); return [el('BARCODE', roh, b ? b.a : {})]; };
 
 // ───────────────────────── Rücklauf erzeugen ─────────────────────────
@@ -219,6 +235,7 @@ function ztMeter(g, z, ne, mita) {
   return k;
 }
 const antwort = (k, g) => { for (const [t, w] of [['ANTWORTM', mehrzeilig(g.antwort)], ['ANTWORTB', g.antwortBits ? String(g.antwortBits) : '']]) if (w && !setze(k, t, w)) vor(k, 'MITA_NR', [el(t, w)]); };
+const memoText = g => [g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
 const tauscht = s => +s === 1 || +s === 3;
 
 function bestandMeter(k, g, ne, mita) {
@@ -226,16 +243,16 @@ function bestandMeter(k, g, ne, mita) {
   setze(k, 'AUSBAU', ausbau ? g.ausbau : ''); setze(k, 'AUSBAU_STD', ausbau ? g.stand : ''); setze(k, 'AUSBAU_GRD', ausbau ? g.grund : '');
   if (g.raum != null) setze(k, 'RAUM', g.raum);
   setze(k, 'STATUS', String(s));
-  if (s !== 3 && (g.stichWert || g.stichDatum) && !(setze(k, 'STICHTAG_VALUE', g.stichWert) && setze(k, 'STICHTAG_DATE', g.stichDatum)))
+  if (s !== 3 && !g.stichNein && (g.stichWert || g.stichDatum) && !(setze(k, 'STICHTAG_VALUE', g.stichWert) && setze(k, 'STICHTAG_DATE', g.stichDatum)))
     vor(k, 'MITA_NR', liste(g, 'STICHTAG_VALUE:stichWert', 'STICHTAG_DATE:stichDatum'));
   antwort(k, g);
-  setze(k, 'MITA_NR', mita); setze(k, 'MITA_DATE', g.datum); setze(k, 'MITA_CODE', g.code); setze(k, 'MITA_MEMO', mehrzeilig(g.memo));
+  setze(k, 'MITA_NR', mita); setze(k, 'MITA_DATE', g.datum); setze(k, 'MITA_CODE', g.code); setze(k, 'MITA_MEMO', memoText(g));
   const o = { typ: text(k, 'TYP'), styp: text(k, 'STYP'), sortnr: text(k, 'SORTNR') };
   // Reste eines früheren Durchgangs entfernen, damit nichts doppelt in der Datei steht
-  k.c = k.c.filter(x => !['AA_ZT_METER', 'MITA_IMG_FILE', 'MITA_IMG_DATE', 'MITA_IMG_FILE2', 'MITA_IMG_DATE2'].includes(x.t) && !(g.hk && x.t === 'AA_HKM'));
+  k.c = k.c.filter(x => !['AA_ZT_METER', 'MITA_IMG_FILE', 'MITA_IMG_DATE', 'MITA_IMG_FILE2', 'MITA_IMG_DATE2'].includes(x.t) && !(g.hk && !g.hkGleich && x.t === 'AA_HKM'));
   k.c.push(...fotoEl(g));
   if (tauscht(s) && g.zt) k.c.push(ztMeter(o, g.zt, ne, mita));
-  if (g.hk) k.c.push(hkmEl(g.hk, k.a.ID));
+  if (g.hk && !g.hkGleich) k.c.push(hkmEl(g.hk, k.a.ID));
 }
 
 const RWM_FELDER = ['NR:nr', 'NE:ne', 'TYP:typ', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'EINBAU:einbau', 'ART_NR:artNr', 'PRF1:prf', 'PRF2:prf', 'DESC:name', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_MEMO:memo', 'MITA_CODE:code', 'LZ:lz', 'ATYEAR:bis', 'RWM_IMG_FILE1:i1', 'RWM_IMG_DATE1:d1', 'RWM_IMG_FILE2:i2', 'RWM_IMG_DATE2:d2', 'MODULNR:modul', 'MEMO:memo2', 'RECIDZ:key', 'STATUS:st'];
@@ -255,12 +272,13 @@ function bestandRwm(k, g, ne, mita) {
 function neuesGeraet(g, ne, mita, rwmAlsMeter) {
   const id = [ne, g.typ, g.nr].join('-');
   if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g, ne, mita, '0');
-  const o = { ...g, ne, mita, memo: mehrzeilig(g.memo), status: String(g.status ?? 1), hz: g.herstLeer ? '' : g.name, hh: g.herstLeer ? '' : g.herst };
-  if (g.art === 'neu') return { t: 'AA_NEW_METER', a: { ID: id }, c: [...liste({ ...o, stand: g.stand || '0.000' }, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'EINBAU:einbau', 'FAKTOR:_', 'EINBAU_STD:stand', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl(g), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk ? [hkmEl(g.hk, id)] : [])] };
+  const o = { ...g, ne, mita, memo: memoText(g), status: String(g.status ?? 1), hz: g.herstLeer ? '' : g.name, hh: g.herstLeer ? '' : g.herst };
+  if (g.art === 'neu') return { t: 'AA_NEW_METER', a: { ID: id }, c: [...liste({ ...o, stand: g.stand || '0.000' }, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'EINBAU:einbau', 'FAKTOR:_', 'EINBAU_STD:stand', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl(g), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk && !g.hkGleich ? [hkmEl(g.hk, id)] : [])] };
   const s = +o.status;
   if (s > 2) Object.assign(o, { ausbau: '', stand: '', grund: '' });
+  if (g.stichNein) Object.assign(o, { stichWert: '', stichDatum: '' });
   const b = f1(g, 1);
-  return { t: 'AA_METER', a: { ID: id }, c: [...liste(o, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'AUSBAU:ausbau', 'FAKTOR:_', 'AUSBAU_STD:stand', 'AUSBAU_GRD:grund', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl({ fotos: [f1(g, 0)] }), ...liste(o, 'STICHTAG_VALUE:stichWert', 'STICHTAG_DATE:stichDatum'), ...(b.f ? [el('MITA_IMG_FILE2', b.f), el('MITA_IMG_DATE2', b.d)] : []), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk ? [hkmEl(g.hk, id)] : []), ...(tauscht(s) && g.zt ? [ztMeter(g, g.zt, ne, mita)] : [])] };
+  return { t: 'AA_METER', a: { ID: id }, c: [...liste(o, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'AUSBAU:ausbau', 'FAKTOR:_', 'AUSBAU_STD:stand', 'AUSBAU_GRD:grund', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl({ fotos: [f1(g, 0)] }), ...liste(o, 'STICHTAG_VALUE:stichWert', 'STICHTAG_DATE:stichDatum'), ...(b.f ? [el('MITA_IMG_FILE2', b.f), el('MITA_IMG_DATE2', b.d)] : []), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk && !g.hkGleich ? [hkmEl(g.hk, id)] : []), ...(tauscht(s) && g.zt ? [ztMeter(g, g.zt, ne, mita)] : [])] };
 }
 
 const NE_NEU = ['NE_NE', 'STREET', 'LAGE', 'NE_EXT', 'NU_NR', 'NU_NAME', 'NU_TELE', 'EMADRS', 'MITA_NR', 'MITA_DATE', 'MITA_CODE', 'MITA_MEMO', 'MITA_STAT', 'SIG_DATA', 'SIG_DATE', 'SIG_NAME', 'SIG_OPT', 'APPDATA', 'FLAG1', 'FLAG2', 'SIG_DATA_MITA', 'APP_DATA_MITA', 'SIG_DATE_MITA'];
@@ -324,49 +342,111 @@ export function fotosImXml(xml) {
 }
 
 // ───────────────────────── Prüfung ─────────────────────────
-// Fehler verhindern das Speichern als „fertig“, Hinweise werden nur angezeigt.
+// fehler:   verhindert „Gerät fertig“
+// hinweise: wird dem Monteur gezeigt
+// buero:    wird dem Monteur gezeigt UND hält den Rückläufer bis zur Freigabe im Büro an ([{ art, text }])
+const hatFoto = l => (l || []).some(x => x?.f);
+const nrLeer = n => !n || /^0+$/.test(n);
+export const hatStichtag = typ => ['100', '200', '210'].includes(String(typ));
+export function pruefeAufmass(hk) {
+  const f = [], h = hk || {}, m = (k, n) => { if (h[k] && mass(h[k]) === null) f.push('Aufmaß: ' + n + ' muss eine Zahl sein.'); };
+  if (!h.grp) return ['Aufmaß: Heizkörpergruppe fehlt.'];
+  const glieder = h.grp === '5', soll = [['art', 'Heizkörperart'], ['lang', glieder ? 'Anzahl Glieder' : 'Baulänge'], ...(h.grp === '7' ? [] : [['hoch', 'Bauhöhe'], ['tief', 'Bautiefe']])];
+  for (const [k, n] of soll) if (!String(h[k] || '').trim()) f.push('Aufmaß: ' + n + ' fehlt.');
+  m('lang', glieder ? 'Anzahl Glieder' : 'Baulänge'); m('hoch', 'Bauhöhe'); m('tief', 'Bautiefe'); m('g', 'Sickenteilung'); m('h', 'Nabenabstand'); m('i', 'Zusatzmaß');
+  if (glieder && h.lang && mass(h.lang) !== null && (+mass(h.lang) > 100 || +mass(h.lang) % 1)) f.push('Aufmaß: Bei Radiatoren die Anzahl der Glieder eintragen, nicht Millimeter.');
+  if (['1', '2'].includes(h.grp) && !h.g) f.push('Aufmaß: Sickenteilung fehlt.');
+  if (glieder && !h.g && !h.h) f.push('Aufmaß: Sickenteilung oder Nabenabstand fehlt.');
+  if (!hatFoto(h.fotos)) f.push('Foto vom Heizkörper fehlt.');
+  return f;
+}
 export function pruefeGeraet(auftrag, erf, nr, g) {
-  const f = [], h = [], s = +g.status, rwm = g.typ === '1500' || g.art === 'rwm';
+  const f = [], h = [], b = [], s = +g.status, einbauNeu = g.art === 'neu' || g.art === 'rwm';
   const original = g.art === 'bestand' ? auftrag.ne.find(n => n.id === nr)?.geraete.find(x => x.id === g.id) : null;
+  const typ = String(g.art === 'rwm' ? '1500' : original?.TYP || g.typ), rwm = typ === '1500';
   const std = (x, name) => { if (x && stand(x) === null) f.push(name + ' ist keine gültige Zahl.'); };
   const dat = (x, name) => { if (x && !istDatum(x)) f.push(name + ' ist kein gültiges Datum.'); };
-  const begruendet = !!(g.code || (g.memo || '').trim() || (g.antwort || '').trim());
   dat(g.ausbau, 'Ausbaudatum'); dat(g.stichDatum, 'Stichtag'); std(g.stichWert, 'Stichtagswert');
-  if (g.art === 'neu' || g.art === 'rwm') {
-    if (!g.nr || !kurzNr(g.nr).trim() || /^0+$/.test(g.nr)) f.push('Gerätenummer fehlt.');
-    if (!istDatum(g.einbau)) f.push('Einbaudatum fehlt.');
-    if (g.art === 'neu') std(g.stand, 'Einbaustand');
-    if (!g.name && !g.artNr) f.push('Gerätetyp fehlt.');
-  } else {
+  const neu = einbauNeu ? g : tauscht(s) ? g.zt || {} : null, wieder = !!g.wieder && s === 1;
+
+  if (!einbauNeu) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
-    if (g.art === 'alt' && (!g.nr || /^0+$/.test(g.nr))) f.push('Gerätenummer des alten Geräts fehlt.');
+    if (g.art === 'alt' && nrLeer(g.nr)) f.push('Gerätenummer des alten Geräts fehlt.');
+    if (g.art === 'alt' && auftrag.ne.find(n => n.id === nr)?.geraete.some(x => x.TYP === typ && x.NR === g.nr)) f.push('Gerät ' + kurzNr(g.nr) + ' steht schon im Auftrag. Bitte dort bearbeiten.');
     if (s === 1 || s === 2) {
       if (!g.ausbau) f.push('Ausbaudatum fehlt.');
       if (!g.grund) f.push('Ausbaugrund fehlt.');
-      if (!rwm) { if (!g.stand) { if (!begruendet) f.push('Ausbaustand fehlt (oder Code bzw. Bemerkung angeben).'); } else std(g.stand, 'Ausbaustand'); }
-      if (!rwm && original && original.FLD === '1' && original.ABL_STD && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) h.push('Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ').');
+      if (!hatFoto(g.fotos)) f.push(rwm ? 'Foto vom alten Rauchmelder fehlt.' : 'Foto vom alten Gerät mit Stand fehlt.');
+      if (!rwm) {
+        if (!g.stand) { if (!g.ohneStand) f.push('Ausbaustand fehlt. Ist er nicht feststellbar, bitte den Grund wählen.'); else b.push({ art: 'stand', text: 'Kein Ausbaustand: ' + g.ohneStand }); } else std(g.stand, 'Ausbaustand');
+        if (original?.ABL_STD && g.stand && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' });
+        if (hatStichtag(typ) && !g.stichNein) { if (!g.stichWert) f.push('Stichtagswert fehlt. Ist er nicht ablesbar, bitte ankreuzen.'); else if (!g.stichDatum) f.push('Stichtag fehlt.'); }
+      }
     }
-    if (s === 5 && !begruendet) f.push('Warum war kein Tausch möglich? Code oder Bemerkung angeben.');
-    if (tauscht(s)) {
-      const z = g.zt || {};
-      if (!z.nr || /^0+$/.test(z.nr)) f.push('Gerätenummer des neuen Geräts fehlt.');
-      if (!istDatum(z.einbau)) f.push('Einbaudatum fehlt.');
-      if (!z.name && !z.artNr) f.push('Gerätetyp des neuen Geräts fehlt.');
-      if (!rwm) std(z.stand, 'Einbaustand');
-      if (!rwm && !z.ejahr) h.push('Eichjahr des neuen Geräts fehlt.');
-      if (z.nr && original && z.nr === original.NR) f.push('Neues und altes Gerät haben dieselbe Nummer.');
-      if (!(z.fotos || []).some(x => x?.f)) h.push('Kein Foto vom neuen Gerät.');
+    if (s === 5) { if (!g.code && !(g.memo || '').trim() && !(g.antwort || '').trim()) f.push('Warum war kein Tausch möglich? Code oder Bemerkung angeben.'); if (!hatFoto(g.fotos)) f.push('Foto als Beleg fehlt (nicht möglich).'); }
+  }
+  if (neu) {
+    if (nrLeer(neu.nr)) f.push('Gerätenummer des neuen Geräts fehlt.');
+    else {
+      if (neu.nr.length > (rwm ? 12 : 9)) f.push('Gerätenummer darf höchstens ' + (rwm ? 12 : 9) + ' Stellen haben.');
+      if (!wieder && !neu.barcode && !neu.tippGrund) f.push('Nummer eingetippt: Bitte scannen oder den Grund wählen.');
+    }
+    if (!istDatum(neu.einbau)) f.push('Einbaudatum fehlt.');
+    if (!neu.name && !neu.artNr) f.push('Gerätetyp des neuen Geräts fehlt.'); else if (neu.typErkannt) f.push('Erkannten Gerätetyp bitte bestätigen.');
+    if (!rwm) std(neu.stand, 'Einbaustand');
+    if (!rwm && !neu.ejahr) h.push('Eichjahr des neuen Geräts fehlt.');
+    if (!hatFoto(neu.fotos)) f.push(wieder ? 'Foto vom wieder montierten Gerät fehlt.' : 'Foto vom neuen Gerät mit Nummer fehlt.');
+    if (typ === '200' && !wieder) { if (!+(neu.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
+    const plan = (auftrag.material || []).filter(m => m.ZE_KEY && m.TYP === typ);
+    if (!wieder && plan.length && neu.key && !plan.some(m => m.ZE_KEY === neu.key)) { if (!(neu.abwGrund || '').trim()) f.push('Anderes Gerät als geplant: Bitte den Grund angeben.'); b.push({ art: 'geplant', text: 'Anderes Gerät als geplant: ' + neu.name + (neu.abwGrund ? ' (' + neu.abwGrund.trim() + ')' : '') }); }
+    if (!nrLeer(neu.nr)) {
+      const altNr = original ? original.NR : g.art === 'alt' ? g.nr : null;
+      if (wieder) { if (neu.nr !== altNr) f.push('Bei „wieder montiert“ muss die Nummer gleich bleiben.'); b.push({ art: 'wieder', text: 'Altgerät ' + kurzNr(neu.nr) + ' wieder montiert' }); }
+      else if (neu.nr === altNr) f.push('Neues und altes Gerät haben dieselbe Nummer. Wurde das alte Gerät wieder montiert, bitte „Altgerät wieder montiert“ wählen.');
+      else for (const [ort, v] of vergeben(auftrag, erf, g)) if (v === typ + '-' + neu.nr) {
+        if (ort === nr) f.push('Gerät ' + kurzNr(neu.nr) + ' ist in dieser Nutzeinheit schon vorhanden und darf nicht neu angelegt werden. Bitte beim vorhandenen Gerät „Altgerät wieder montiert“ wählen.');
+        else b.push({ art: 'doppelt', text: 'Gerät ' + kurzNr(neu.nr) + ' ist auch in NE ' + ort + ' vorhanden' });
+        break;
+      }
     }
   }
-  const neu = g.art === 'neu' || g.art === 'rwm' ? g : tauscht(s) ? g.zt : null;
-  const laenge = rwm ? 12 : 9;
-  for (const x of [g.art === 'bestand' ? null : g.nr, neu?.nr]) if (x && x.length > laenge) { f.push('Gerätenummer darf höchstens ' + laenge + ' Stellen haben.'); break; }
-  const typ = g.typ || original?.TYP;
-  if (neu && typ === '200') { if (!+(neu.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
-  if (neu?.nr) for (const [ort, v] of vergeben(auftrag, erf, g)) if (v === typ + '-' + neu.nr) { (ort === nr ? f : h).push('Gerät ' + kurzNr(neu.nr) + ' ist ' + (ort === nr ? 'in dieser Nutzeinheit' : 'in NE ' + ort) + ' schon vorhanden.'); break; }
-  if ((s === 1 || s === 2) && g.art !== 'neu' && g.art !== 'rwm' && !(g.fotos || []).some(x => x?.f)) h.push('Kein Foto vom ausgebauten Gerät.');
-  return { fehler: f, hinweise: h };
+  // Aufmaß: neu ohne Vorgänger und Neuaufnahme immer, beim Tausch nur wenn der Heizkörper geändert wurde
+  if (typ === '100' && !(rwm)) {
+    if (g.hk && !g.hkGleich) f.push(...pruefeAufmass(g.hk));
+    else if (g.art === 'neu' || (g.art === 'alt' && (tauscht(s) || s === 4))) f.push('Heizkörper-Aufmaß fehlt.');
+    else if (tauscht(s) && !g.hkGleich) f.push('Heizkörper: Bitte „unverändert“ bestätigen oder neu aufmessen.');
+  }
+  return { fehler: f, hinweise: h, buero: b };
 }
+
+// Gerätebestand je Art vorher und nachher. Bei Neuaufnahme und Ersteinbau Rauchmelder ist Zuwachs der Auftrag und kein Befund.
+export function pruefeNe(auftrag, erf, nr) {
+  const n = auftrag.ne.find(x => x.id === nr), l = erf.ne?.[nr]?.geraete || [], vor = {}, nach = {}, b = [], typVon = g => String(g.art === 'rwm' ? '1500' : g.typ || n?.geraete.find(x => x.id === g.id)?.TYP);
+  const plus = (o, t, x) => { o[t] = (o[t] || 0) + x; };
+  for (const g of n?.geraete || []) if (+g.STATUS !== 2) { plus(vor, g.TYP, 1); plus(nach, g.TYP, 1); }
+  for (const g of l) { const t = typVon(g), s = +g.status; if (g.art === 'bestand') { if (s === 2) plus(nach, t, -1); } else if (g.art !== 'alt' || s !== 2) plus(nach, t, 1); }
+  const zuwachsOk = ['8', '9'].includes(auftrag.kopf.TYP), arten = [...new Set([...Object.keys(vor), ...Object.keys(nach)])].sort((x, y) => x - y);
+  const zeilen = arten.map(t => ({ typ: t, name: GERAETE[stypVon(t)]?.name || t, vor: vor[t] || 0, nach: nach[t] || 0 }));
+  if (n) for (const z of zeilen) {
+    if (z.vor !== z.nach && !(zuwachsOk && z.nach > z.vor)) b.push({ art: 'bestand', text: z.name + ': vorher ' + z.vor + ', nachher ' + z.nach });
+    const nichtMoeglich = l.filter(g => typVon(g) === z.typ && +g.status === 5).length, ohneVor = l.filter(g => typVon(g) === z.typ && (g.art === 'neu' || g.art === 'rwm')).length;
+    if (nichtMoeglich && ohneVor) b.push({ art: 'vorgaenger', text: ohneVor + ' neue ' + z.name + ' ohne Vorgänger, ' + nichtMoeglich + ' alte als „nicht möglich“ gemeldet' });
+  }
+  return { zeilen, buero: b };
+}
+
+// Alle Befunde eines Rückläufers für das Büro: [{ ne, nr, art, text }]
+export function pruefeAuftrag(auftrag, erf, nurNe) {
+  const r = [];
+  for (const [nr, n] of Object.entries(erf.ne || {})) {
+    if (nurNe && !nurNe.includes(nr)) continue;
+    pruefeNe(auftrag, erf, nr).buero.forEach(x => r.push({ ne: nr, nr: '', ...x }));
+    for (const g of n.geraete || []) pruefeGeraet(auftrag, erf, nr, g).buero.forEach(x => r.push({ ne: nr, nr: kurzNr(g.nr || auftrag.ne.find(q => q.id === nr)?.geraete.find(q => q.id === g.id)?.NR), ...x }));
+  }
+  return r;
+}
+// Auftrag auf bestimmte Nutzeinheiten beschränken (vom Büro zurückgegebener Teil-Rücklauf)
+export function nurNutzeinheiten(xml, ids) { const w = xmlLesen(xml); w.c = w.c.filter(x => typeof x !== 'object' || x.t !== 'AA_NE' || ids.includes(x.a.ID)); return xmlSchreiben(w); }
 function vergeben(auftrag, erf, ausser) {
   const r = [];
   for (const n of auftrag.ne) for (const x of n.geraete) if (x.id !== ausser.id) r.push([n.id, x.TYP + '-' + x.NR]);

@@ -12,14 +12,25 @@ create table if not exists public.montage_rueck (
   monteur_nr text not null,
   teil boolean not null default false,
   rest text,
-  status text not null default 'offen' check (status in ('offen','geschrieben')),
+  -- pruefung: wartet auf das Büro · offen: wartet auf das Server-Skript · geschrieben: liegt in AbSys · zurueck: wieder beim Monteur
+  status text not null default 'pruefung' check (status in ('pruefung','offen','geschrieben','zurueck')),
+  ne text[] not null default '{}',
+  pruefung jsonb not null default '[]',
+  erf jsonb,
+  unterschriften jsonb not null default '[]',
+  ohne_xml boolean not null default false,   -- im Büro von Hand in AbSys erledigt: nur die Fotos übergeben
+  fotos_weg boolean not null default false,  -- Fotos in der Cloud gelöscht
+  notiz text,
   fehler text,
   benutzer_id uuid default auth.uid(),
   erstellt_am timestamptz not null default now(),
-  geschrieben_am timestamptz
+  entschieden_von uuid,
+  entschieden_am timestamptz,
+  geschrieben_am timestamptz,
+  eingelesen_am timestamptz
 );
 create index if not exists montage_rueck_auftrag on public.montage_rueck (auftrag_nr, erstellt_am desc);
-create index if not exists montage_rueck_offen on public.montage_rueck (id) where status = 'offen';
+create index if not exists montage_rueck_offen on public.montage_rueck (id) where status in ('offen','pruefung');
 
 create table if not exists public.montage_stamm (
   id int primary key default 1 check (id = 1),
@@ -82,30 +93,33 @@ begin
     order by x.auftrag_nr, coalesce(x.datei_datum, x.eingang_am) desc, x.id desc)
   select e.id, e.datei, coalesce(r.rest, e.inhalt), r.rest is not null
   from e left join lateral (
-    select m.teil, m.rest from montage_rueck m
+    select m.teil, m.rest, m.status from montage_rueck m
     where m.auftrag_nr = e.auftrag_nr and (m.auftrag_id = e.id or m.erstellt_am >= e.am) order by m.erstellt_am desc, m.id desc limit 1) r on true
   where e.monteur_nr = p_monteur
-    and (case when r.teil is not null then r.teil and r.rest is not null and r.rest like '%<AA\_NE %'
+    and (case when r.teil is not null then (r.status = 'zurueck' and not r.teil) or r.teil and r.rest is not null and r.rest like '%<AA\_NE %'
          else not exists (select 1 from xml_eingang i where i.richtung = 'import' and i.auftrag_nr = e.auftrag_nr and coalesce(i.datei_datum, i.eingang_am) >= e.am) end)
   order by e.am;
 end $$;
 
-create or replace function public.montage_abgeben(p_auftrag_id bigint, p_datei text, p_inhalt text, p_fotos text[], p_monteur text, p_teil boolean, p_rest text)
-returns bigint language plpgsql security definer set search_path = public as $$
-declare v_nr text; v_id bigint; v_alt montage_rueck; v_auf xml_eingang; v_kopf text; v_fehlt text;
+-- Rücklauf annehmen. Auffälliges bleibt auf „pruefung“, bis das Büro entscheidet.
+create or replace function public.montage_abgeben(p_auftrag_id bigint, p_datei text, p_inhalt text, p_fotos text[], p_monteur text, p_teil boolean, p_rest text, p_pruefung jsonb, p_erf jsonb, p_unterschriften jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_nr text; v_alt montage_rueck; v_neu montage_rueck; v_auf xml_eingang; v_kopf text; v_fehlt text; v_ne text[]; v_pr jsonb := coalesce(p_pruefung, '[]'::jsonb); v_rest text; v_am timestamptz;
 begin
   perform montage_pruefe_nr(p_monteur);
   if coalesce(p_datei, '') !~ '^[A-Z]{3}-[A-Za-z0-9-]{3,40}_\d{4}(-\d\d){5}\.XML$' then raise exception 'Unerlaubter Dateiname.'; end if;
   if p_inhalt is null or length(p_inhalt) > 15000000 or left(p_inhalt, 300) !~ '<ABSYS_AUFTRAG' or right(p_inhalt, 60) !~ '</ABSYS_AUFTRAG>\s*$' then raise exception 'Der Rücklauf ist keine vollständige AbSys-Datei.'; end if;
+  if jsonb_typeof(v_pr) <> 'array' or jsonb_typeof(coalesce(p_unterschriften, '[]'::jsonb)) <> 'array' then raise exception 'Prüfangaben fehlen.'; end if;
   v_kopf := substring(p_inhalt from '<AA_AUFTRAG>.*?</AA_AUFTRAG>');
   v_nr := substring(v_kopf from '<NR>([^<]{1,40})</NR>');
   if v_nr is null then raise exception 'Auftragsnummer fehlt im Rücklauf.'; end if;
   if substring(v_kopf from '<MITA_NR>(\d{1,6})</MITA_NR>') is distinct from p_monteur then raise exception 'Monteur-Nummer im Rücklauf passt nicht.'; end if;
+  perform pg_advisory_xact_lock(hashtext('montage:' || v_nr));
 
   -- Wiederholte Übertragung derselben Datei (Funkloch) ist kein Fehler
   select * into v_alt from montage_rueck where datei = p_datei;
   if found then
-    if v_alt.inhalt = p_inhalt then return v_alt.id; end if;
+    if v_alt.inhalt = p_inhalt then return jsonb_build_object('id', v_alt.id, 'status', v_alt.status); end if;
     raise exception 'Unter diesem Namen liegt schon ein anderer Rücklauf.';
   end if;
 
@@ -116,14 +130,54 @@ begin
     if not found or v_auf.auftrag_nr is distinct from v_nr then raise exception 'Der Auftrag ist auf dem Server nicht vorhanden.'; end if;
     if not tp_ist_buero() and v_auf.monteur_nr is distinct from p_monteur then raise exception 'Der Auftrag gehört zu einem anderen Monteur.'; end if;
   end if;
+  v_am := coalesce(v_auf.datei_datum, v_auf.eingang_am, '-infinity');
 
-  select f into v_fehlt from unnest(coalesce(p_fotos, '{}')) f where f !~ '^[A-Z]{3}-[A-Za-z0-9-]{3,70}\.jpg$'
-    or not exists (select 1 from storage.objects o where o.bucket_id = 'montage-fotos' and o.name = left(p_datei, -4) || '/' || f) limit 1;
-  if v_fehlt is not null then raise exception 'Foto % ist nicht angekommen.', left(v_fehlt, 90); end if;
+  select f into v_fehlt from unnest(coalesce(p_fotos, '{}') || array(select u->>'f' from jsonb_array_elements(coalesce(p_unterschriften, '[]'::jsonb)) u)) f
+    where f is null or f !~ '^[A-Z]{3}-[A-Za-z0-9-]{3,70}\.jpg$' or not exists (select 1 from storage.objects o where o.bucket_id = 'montage-fotos' and o.name = left(p_datei, -4) || '/' || f) limit 1;
+  if found then raise exception 'Foto % ist nicht angekommen.', left(coalesce(v_fehlt, '?'), 90); end if;
 
-  insert into montage_rueck (auftrag_id, auftrag_nr, datei, inhalt, fotos, monteur_nr, teil, rest)
-  values (p_auftrag_id, v_nr, p_datei, p_inhalt, coalesce(p_fotos, '{}'), p_monteur, coalesce(p_teil, false), case when p_teil then p_rest end) returning montage_rueck.id into v_id;
-  return v_id;
+  select coalesce(array_agg(m[1]), '{}') into v_ne from regexp_matches(p_inhalt, '<AA_NE ID="([^"]{1,20})"', 'g') m;
+  -- Zweiter Rückläufer: AbSys ergänzt nur und würde Geräte doppelt anlegen. Gilt auch, wenn der erste aus der alten App kam.
+  if exists (select 1 from montage_rueck m where m.auftrag_nr = v_nr and m.status <> 'zurueck' and m.ne && v_ne and (m.auftrag_id = p_auftrag_id or m.erstellt_am >= v_am))
+    or exists (select 1 from xml_eingang i where i.richtung = 'import' and i.auftrag_nr = v_nr and coalesce(i.datei_datum, i.eingang_am) >= v_am
+      and not exists (select 1 from montage_rueck m where m.datei = i.datei)
+      and exists (select 1 from regexp_matches(i.inhalt, '<AA_NE ID="([^"]{1,20})"', 'g') x where x[1] = any(v_ne))) then
+    v_pr := v_pr || jsonb_build_array(jsonb_build_object('ne', '', 'nr', '', 'art', 'zweiter', 'text', 'Zu diesem Auftrag gibt es schon einen Rückläufer. Korrekturen direkt in AbSys machen, sonst entstehen doppelte Geräte.'));
+  end if;
+  -- Wiedermontage auch dann anhalten, wenn die App sie nicht gemeldet hat
+  if not v_pr @> '[{"art":"wieder"}]' and p_inhalt ~ '<AA_ZT_METER ID="([^"]+)"' and exists (
+    select 1 from regexp_matches(p_inhalt, '<AA_ZT_METER ID="([^"]+)"', 'g') z where p_inhalt like '%<AA_METER ID="' || replace(replace(z[1], '%', '\%'), '_', '\_') || '"%') then
+    v_pr := v_pr || '[{"ne":"","nr":"","art":"wieder","text":"Altes und neues Gerät haben dieselbe Nummer"}]'::jsonb;
+  end if;
+
+  if p_teil then v_rest := coalesce(p_rest, (select m.rest from montage_rueck m where m.auftrag_nr = v_nr and m.auftrag_id is not distinct from p_auftrag_id order by m.erstellt_am desc, m.id desc limit 1)); end if;
+  insert into montage_rueck (auftrag_id, auftrag_nr, datei, inhalt, fotos, monteur_nr, teil, rest, ne, pruefung, erf, unterschriften, status)
+  values (p_auftrag_id, v_nr, p_datei, p_inhalt, coalesce(p_fotos, '{}'), p_monteur, coalesce(p_teil, false), v_rest, v_ne, v_pr, p_erf, coalesce(p_unterschriften, '[]'::jsonb), case when jsonb_array_length(v_pr) > 0 then 'pruefung' else 'offen' end)
+  returning * into v_neu;
+  return jsonb_build_object('id', v_neu.id, 'status', v_neu.status);
+end $$;
+
+-- Was wurde aus meinen Rückläufern?
+create or replace function public.montage_rueckstand(p_monteur text) returns table (datei text, status text, notiz text) language plpgsql stable security definer set search_path = public as $$
+begin
+  perform montage_pruefe_nr(p_monteur);
+  return query select m.datei, m.status, m.notiz from montage_rueck m where m.monteur_nr = p_monteur and m.erstellt_am > now() - interval '120 days' order by m.id desc;
+end $$;
+
+-- Büro: frei (an AbSys übergeben) · zurueck (an den Monteur) · manuell (in AbSys von Hand erledigt, nur Fotos übergeben)
+create or replace function public.montage_entscheiden(p_id bigint, p_was text, p_notiz text) returns void language plpgsql security definer set search_path = public as $$
+declare v montage_rueck;
+begin
+  if not tp_ist_buero() then raise exception 'Nur das Büro kann freigeben.'; end if;
+  select * into v from montage_rueck where id = p_id for update;
+  if not found or v.status <> 'pruefung' then raise exception 'Dieser Rückläufer wartet nicht mehr auf eine Freigabe. Bitte die Liste aktualisieren.'; end if;
+  if p_was not in ('frei', 'zurueck', 'manuell') then raise exception 'Unbekannte Entscheidung.'; end if;
+  if p_was <> 'frei' and btrim(coalesce(p_notiz, '')) = '' then raise exception 'Bitte eine Notiz eintragen.'; end if;
+  -- Gesperrt, bis ein Testimport zeigt, dass AbSys dabei das Austauschkennzeichen setzt
+  if p_was = 'frei' and v.pruefung @> '[{"art":"wieder"}]' and not exists (select 1 from konfig where schluessel = 'montage_wieder_frei' and wert = 'ja') then
+    raise exception 'Wiedermontagen sind für die automatische Übergabe noch gesperrt. Bitte in AbSys von Hand eintragen und als „von Hand erledigt“ abschließen.'; end if;
+  update montage_rueck set status = case when p_was = 'zurueck' then 'zurueck' else 'offen' end, ohne_xml = p_was = 'manuell',
+    notiz = nullif(btrim(coalesce(p_notiz, '')), ''), entschieden_von = auth.uid(), entschieden_am = now() where id = p_id;
 end $$;
 
 create or replace function public.montage_stammdaten() returns jsonb language sql stable security definer set search_path = public as $$
@@ -136,6 +190,6 @@ begin
   insert into montage_stamm (id, daten) values (1, p_daten) on conflict (id) do update set daten = excluded.daten, geaendert_am = now();
 end $$;
 
-revoke all on function public.montage_meine_nr(), public.montage_ich(), public.montage_pruefe_nr(text), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) from public, anon;
-grant execute on function public.montage_ich(), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) to authenticated;
+revoke all on function public.montage_meine_nr(), public.montage_ich(), public.montage_pruefe_nr(text), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text, jsonb, jsonb, jsonb), public.montage_rueckstand(text), public.montage_entscheiden(bigint, text, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) from public, anon;
+grant execute on function public.montage_ich(), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text, jsonb, jsonb, jsonb), public.montage_rueckstand(text), public.montage_entscheiden(bigint, text, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) to authenticated;
 revoke all on function public.montage_meine_nr(), public.montage_pruefe_nr(text) from authenticated;

@@ -1,6 +1,8 @@
 // Supabase Edge Function „montage-ausgang“: gibt fertige Rückläufer der Montage-App an das Skript auf dem AbSys-Server.
 // Anmeldung wie bei „absys-eingang“: Kopfzeile X-Absys-Token (verify_jwt muss ausgeschaltet sein).
-// GET → { konfig, rueck: [{ id, datei, inhalt, fotos: [{ name, url }] }] }    POST { id, ok, fehler } → Quittung
+// GET  → { konfig, rueck: [{ id, datei, inhalt, fotos: [{ name, url }] }], warten: [{ id, datei }] }   (inhalt null = nur Fotos)
+// POST { id, ok, fehler } → Quittung    POST { id, eingelesen: true } → AbSys hat die Datei verarbeitet
+// Fotos werden aus der Cloud gelöscht, sobald sie auf dem Server liegen oder der Rücklauf zurück an den Monteur ging.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const J = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
@@ -19,9 +21,17 @@ Deno.serve(async (req: Request) => {
     const soll = String(kv.get('absys_token_sha256') || '');
     if (!soll || !gleich(await sha256(tok), soll)) return antwort({ fehler: 'Schlüssel ungültig.' }, 401);
 
+    const raeumeAuf = async () => {
+      const r = await sb.from('montage_rueck').select('id,datei,fotos').in('status', ['geschrieben', 'zurueck']).eq('fotos_weg', false).order('id').limit(20);
+      for (const x of r.data || []) {
+        const e = x.fotos?.length ? await sb.storage.from('montage-fotos').remove(x.fotos.map((f: string) => x.datei.replace(/\.XML$/, '') + '/' + f)) : { error: null };
+        if (!e.error) await sb.from('montage_rueck').update({ fotos_weg: true }).eq('id', x.id);
+      }
+    };
     if (req.method === 'GET') {
+      await raeumeAuf();
       let cfg: any = {}; try { cfg = JSON.parse(String(kv.get('absys') || '{}')); } catch { cfg = {}; }
-      const r = await sb.from('montage_rueck').select('id,datei,inhalt,fotos').eq('status', 'offen').order('id').limit(10);
+      const r = await sb.from('montage_rueck').select('id,datei,inhalt,fotos,ohne_xml').eq('status', 'offen').order('id').limit(10);
       if (r.error) return antwort({ fehler: r.error.message }, 500);
       const rueck = [];
       for (const x of r.data || []) {
@@ -32,16 +42,21 @@ Deno.serve(async (req: Request) => {
           if (u.error || !u.data || u.data.some((y: any) => y.error || !y.signedUrl)) { await sb.from('montage_rueck').update({ fehler: 'Foto nicht abrufbar' }).eq('id', x.id); continue; }
           fotos = u.data.map((y: any, i: number) => ({ name: x.fotos[i], url: y.signedUrl }));
         }
-        rueck.push({ id: x.id, datei: x.datei, inhalt: x.inhalt, fotos });
+        rueck.push({ id: x.id, datei: x.datei, inhalt: x.ohne_xml ? null : x.inhalt, fotos });
       }
-      return antwort({ ok: true, konfig: { import_auftrag: cfg.import_auftrag || '', foto_ordner: cfg.foto_ordner || '' }, rueck });
+      const w = await sb.from('montage_rueck').select('id,datei').eq('status', 'geschrieben').eq('ohne_xml', false).is('eingelesen_am', null).order('id').limit(500);
+      if (w.error) return antwort({ fehler: w.error.message }, 500);
+      return antwort({ ok: true, konfig: { import_auftrag: cfg.import_auftrag || '', foto_ordner: cfg.foto_ordner || '' }, rueck, warten: w.data || [] });
     }
     if (req.method !== 'POST') return antwort({ fehler: 'Nur GET/POST.' }, 405);
     const b = await req.json().catch(() => null);
     if (!b || !Number.isInteger(b.id)) return antwort({ fehler: 'Angabe fehlt.' }, 400);
+    if (b.eingelesen === true) { const e = await sb.from('montage_rueck').update({ eingelesen_am: new Date().toISOString() }).eq('id', b.id).eq('status', 'geschrieben'); return e.error ? antwort({ fehler: e.error.message }, 500) : antwort({ ok: true }); }
     const neu = b.ok === true ? { status: 'geschrieben', geschrieben_am: new Date().toISOString(), fehler: null } : { fehler: String(b.fehler || 'Unbekannter Fehler').slice(0, 500) };
     const r = await sb.from('montage_rueck').update(neu).eq('id', b.id).eq('status', 'offen');
-    return r.error ? antwort({ fehler: r.error.message }, 500) : antwort({ ok: true });
+    if (r.error) return antwort({ fehler: r.error.message }, 500);
+    if (b.ok === true) await raeumeAuf();
+    return antwort({ ok: true });
   } catch (e) {
     return antwort({ fehler: String((e as Error)?.message || e) }, 500);
   }
