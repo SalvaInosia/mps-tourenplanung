@@ -4,7 +4,7 @@ self.addEventListener('install', e => e.waitUntil(caches.open(N).then(c => c.add
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('mps-montage-') && x !== N).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
-  if (u.pathname.endsWith('/buero.html')) return;
+  if (/\/buero(\.html)?\/?$/.test(u.pathname)) return; // Vercel kürzt buero.html zu buero
   if (e.request.mode === 'navigate') {
     // Neueste Fassung, aber höchstens 3 Sekunden darauf warten
     e.respondWith((async () => {
