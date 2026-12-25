@@ -121,7 +121,11 @@ export function stand(s) {
 }
 // Maße: „33,3“ → „33.3“; leer bleibt leer; Text → null
 export function mass(s) { const t = String(s ?? '').trim().replace(',', '.'); return !t ? '' : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? String(Number(t)) : null; }
-export const geraeteNr = (nr, rwm) => String(nr ?? '').trim().toUpperCase().padStart(rwm ? 12 : 9, '0');
+export const geraeteNr = (nr, rwm) => { const n = String(nr ?? '').trim().toUpperCase(); return /^A\d/.test(n) ? n : n.padStart(rwm ? 12 : 9, '0'); };
+// Kennzeichen A: Vor einer Wiedermontage benennt das Büro das alte Gerät in AbSys um (12345678 → A12345678).
+// Das wieder montierte Gerät behält die Nummer ohne A, sonst gäbe es sie zweimal.
+export const mitA = nr => /^A\d/.test(String(nr || ''));
+export const ohneA = nr => mitA(nr) ? geraeteNr(String(nr).slice(1)) : nr;
 // AbSys vergibt für unbekannte Geräte Platzhalter wie „00000001#“
 export const istPlatzhalter = nr => /#/.test(nr || '');
 export const kurzNr = nr => String(nr || '').replace(/^0+(?=.)/, '');
@@ -239,7 +243,7 @@ function ztMeter(g, z, ne, mita) {
   return k;
 }
 const antwort = (k, g) => { for (const [t, w] of [['ANTWORTM', mehrzeilig(g.antwort)], ['ANTWORTB', g.antwortBits ? String(g.antwortBits) : '']]) if (w && !setze(k, t, w)) vor(k, 'MITA_NR', [el(t, w)]); };
-const memoText = g => [g.leer && +g.status === 1 ? 'Vorher kein Gerät vorhanden, Platzhalter ersetzt' : '', g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
+const memoText = g => [g.leer && +g.status === 1 ? 'Vorher kein Gerät vorhanden, Platzhalter ersetzt' : '', g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' + (String(g.id || '').includes('#') ? '' : '. Kein Ausbaustand, Verbrauch schätzen') : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand + '. Verbrauch schätzen' : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
 // Testimport 25.12.2026: AbSys zeigt einen Hinweis am Gerät nur bei STATUS 5 an, bei STATUS 0 geht er verloren.
 // Das Gerät bleibt damit offen und kommt im nächsten Auftrag wieder mit.
 const NICHT_DA = { N001: 'Nicht angetroffen', N002: 'Zugang verweigert' };
@@ -427,10 +431,14 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
     if (!wieder && plan.length && neu.key && !plan.some(m => m.ZE_KEY === neu.key)) { if (!(neu.abwGrund || '').trim()) f.push('Anderes Gerät als geplant: Bitte den Grund angeben.'); b.push({ art: 'geplant', text: 'Anderes Gerät als geplant: ' + neu.name + (neu.abwGrund ? ' (' + neu.abwGrund.trim() + ')' : '') }); }
     if (!nrLeer(neu.nr)) {
       const altNr = original ? original.NR : g.art === 'alt' ? g.nr : null;
-      if (wieder) { if (neu.nr !== altNr) f.push('Bei „wieder montiert“ muss die Nummer gleich bleiben.'); b.push({ art: 'wieder', text: 'Altgerät ' + kurzNr(neu.nr) + ' wieder montiert' }); }
-      else if (neu.nr === altNr) f.push('Neues und altes Gerät haben dieselbe Nummer. Wurde das alte Gerät wieder montiert, bitte „Altgerät wieder montiert“ wählen.');
+      if (wieder && mitA(altNr)) b.push({ art: 'wiederA', text: 'Altgerät ' + kurzNr(neu.nr) + ' wieder montiert, altes Gerät steht als ' + altNr + ' in AbSys' });
+      // AbSys lehnt den Import des Geräts sonst ab: „1204 - Beim akt. Zähler ist bereits ein Ersatzzähler definiert …“
+      if (original?.ersetzt && geraeteNr(original.ersetzt, rwm) !== neu.nr) b.push({ art: 'ersatz', text: 'In AbSys ist für ' + kurzNr(original.NR) + ' schon ' + kurzNr(original.ersetzt) + ' als Ersatz eingetragen. AbSys lehnt ' + kurzNr(neu.nr) + ' sonst ab (Fehler 1204). Bitte zuerst dort den alten Ersatz-Eintrag klären' });
+      if (wieder && !mitA(altNr)) { if (neu.nr !== altNr) f.push('Bei „wieder montiert“ muss die Nummer gleich bleiben.'); b.push({ art: 'wieder', text: 'Altgerät ' + kurzNr(neu.nr) + ' wieder montiert' }); }
+      else if (wieder && neu.nr !== ohneA(altNr)) f.push('Bei „wieder montiert“ muss die Nummer ' + kurzNr(ohneA(altNr)) + ' sein.');
+      else if (neu.nr === (wieder ? null : ohneA(altNr))) f.push('Neues und altes Gerät haben dieselbe Nummer. Wurde das alte Gerät wieder montiert, bitte „Altgerät wieder montiert“ wählen.');
       else for (const [ort, v] of vergeben(auftrag, erf, g)) if (v === typ + '-' + neu.nr) {
-        if (ort === nr) f.push('Gerät ' + kurzNr(neu.nr) + ' ist in dieser Nutzeinheit schon vorhanden und darf nicht neu angelegt werden. Bitte beim vorhandenen Gerät „Altgerät wieder montiert“ wählen.');
+        if (ort === nr) f.push('Gerät ' + kurzNr(neu.nr) + ' ist in dieser Nutzeinheit schon vorhanden und darf nicht neu angelegt werden. ' + (wieder ? 'Bitte im Büro klären.' : 'Bitte beim vorhandenen Gerät „Altgerät wieder montiert“ wählen.'));
         else b.push({ art: 'doppelt', text: 'Gerät ' + kurzNr(neu.nr) + ' ist auch in NE ' + ort + ' vorhanden' });
         break;
       }

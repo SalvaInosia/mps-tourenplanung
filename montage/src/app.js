@@ -284,11 +284,11 @@ function uebernimm(t, fertig) {
   if (/^(hk|fm)\./.test(f)) { g.hk.ahkv ||= '1'; g.hk.zeit = Date.now(); }
   if (f === 'status') {
     if (+v === 1 || +v === 2) { g.ausbau ||= jetztDatum(); if (+v === 1 && !rwm) g.grund ||= ''; }
-    if (g.wieder && !g.zt) { g.grund ||= (o?.TYP || g.typ) === '100' ? 'Heizkörpertausch mit Altgerät' : ''; g.zt = { nr: o?.NR || g.nr, raum: o?.RAUM || g.raum || '', zi: o?.ZI || '', einbau: jetztDatum(), stand: g.stand || '', standAuto: true, name: o ? o.HERSTZ || o.DESCM || '' : g.name, herst: o ? o.HERSTH || o.HNAME || '' : g.herst, key: o ? o.RECIDZ || '' : g.key, ejahr: o ? o.EJAHR : g.ejahr, hzww: o?.WMZ_HZWW, bauart: o?.BAUART, fotos: [], barcode: '' }; }
+    if (g.wieder && !g.zt) { g.grund ||= (o?.TYP || g.typ) === '100' ? 'Heizkörpertausch mit Altgerät' : ''; g.zt = { nr: K.ohneA(o?.NR || g.nr), raum: o?.RAUM || g.raum || '', zi: o?.ZI || '', einbau: jetztDatum(), stand: g.stand || '', standAuto: true, name: o ? o.HERSTZ || o.DESCM || '' : g.name, herst: o ? o.HERSTH || o.HNAME || '' : g.herst, key: o ? o.RECIDZ || '' : g.key, ejahr: o ? o.EJAHR : g.ejahr, hzww: o?.WMZ_HZWW, bauart: o?.BAUART, fotos: [], barcode: '' }; }
     if ((+v === 1 || +v === 3) && !g.zt) g.zt = neuesZt(o || { TYP: g.typ, RAUM: g.raum }, rwm);
   }
   if (f === 'typ') { g.styp = K.stypVon(v); Object.assign(g, { key: '', name: '', herst: '' }); if (g.zt) Object.assign(g.zt, { key: '', name: '', herst: '' }); }
-  if (g.wieder && g.zt) { if (f === 'zt.stand') g.zt.standAuto = false; if (f === 'stand' && g.zt.standAuto) { g.zt.stand = v; const x = $('[data-f="zt.stand"]'); if (x) x.value = v; } if (f === 'nr') g.zt.nr = v; for (const k of ['ejahr', 'name', 'herst', 'key']) if (g.art === 'alt') g.zt[k] = g[k]; }
+  if (g.wieder && g.zt) { if (f === 'zt.stand') g.zt.standAuto = false; if (f === 'stand' && g.zt.standAuto) { g.zt.stand = v; const x = $('[data-f="zt.stand"]'); if (x) x.value = v; } if (f === 'nr') g.zt.nr = K.ohneA(v); for (const k of ['ejahr', 'name', 'herst', 'key']) if (g.art === 'alt') g.zt[k] = g[k]; }
   if (f === 'stichWert' && v && !g.stichDatum) { g.stichDatum = letzterStichtag(a); const x = $('[data-f="stichDatum"]'); if (x) x.value = K.datumIso(g.stichDatum); }
   if (f === 'stichNein') g.stichNein = v === '1';
   if (g.hk && !g.hk.grp && !['art', 'lang', 'hoch', 'tief', 'g', 'h', 'i', 'j', 'l', 'fm', 'bem', 'cmid', 'modell'].some(k => g.hk[k]) && !g.hk.gFrei && !(g.hk.fotos || []).length) delete g.hk;

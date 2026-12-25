@@ -70,6 +70,14 @@ test('Bestand vorher und nachher', () => {
   const p = K.pruefeNe(a, erf([hkv, neu]), '0001'); assert.deepEqual(p.zeilen.find(z => z.typ === '100'), { typ: '100', name: p.zeilen.find(z => z.typ === '100').name, vor: 1, nach: 2 }); assert.deepEqual(arten(p), ['bestand', 'vorgaenger']);
   assert.deepEqual(arten(K.pruefeNe(a, erf([{ ...hkv, status: '2' }]), '0001')), ['bestand']);
 });
+test('Wiedermontage mit A-Nummer aus dem Büro, schon ersetztes Gerät', () => {
+  const X = DEMO_AUFTRAG.replaceAll('000004711', 'A12345678'), a = K.leseAuftrag(X), id = a.ne[0].geraete.find(x => x.NR === 'A12345678').id, g = (x, zt) => ({ ...tausch(), id, ...x, zt: neuZt(zt) }), p = (x, zt) => K.pruefeGeraet(a, { ne: {} }, '0001', g(x, zt));
+  assert.equal(K.ohneA('A12345678'), '012345678'); assert.equal(K.geraeteNr('A2402'), 'A2402');
+  assert.deepEqual(p({ wieder: true }, { nr: '012345678', barcode: '' }).fehler, []); assert.deepEqual(arten(p({ wieder: true }, { nr: '012345678', barcode: '' })), ['wiederA']);
+  assert.match(p({ wieder: true }, { nr: 'A12345678', barcode: '' }).fehler.join(), /12345678 sein/); assert.match(p({}, { nr: '012345678' }).fehler.join(), /wieder montiert/);
+  const x = K.erzeugeRuecklauf(X, { ne: { '0001': { datum: d, stat: 1, geraete: [g({ wieder: true }, { nr: '012345678' })] } } }, opt).xml; assert.match(x, /<NR>A12345678<[\s\S]*<AA_ZT_METER ID="0001-400-012345678">/);
+  const b = K.leseAuftrag(DEMO_AUFTRAG); b.ne[0].geraete.find(q => q.NR === '000004711').ersetzt = '55555555 '.trim(); assert.ok(arten(K.pruefeGeraet(b, { ne: {} }, '0001', tausch())).includes('ersatz'));
+});
 test('Nicht angetroffen steht an jedem offenen Gerät', () => {
   const n = K.leseAuftrag(DEMO_AUFTRAG).ne[0], g = tausch(), tm = [{ date: '01.01.2027 08:00:00', code: 'N001', memo: '' }, { date: d, code: 'N001', memo: '' }], bau = (stat, geraete, o) => K.erzeugeRuecklauf(DEMO_AUFTRAG, { ne: { [n.id]: { datum: d, stat, code: 'N001', memo: 'Zettel', tm, geraete } } }, { ...opt, ...o }).xml;
   const nach = K.leseAuftrag(bau(2, [g])).ne[0].geraete.filter(x => x.tag === 'AA_METER');
