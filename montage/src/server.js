@@ -42,7 +42,7 @@ export async function sende(rueck, holeFoto) {
 export const rueckstand = nr => rpc('montage_rueckstand', { p_monteur: nr });
 
 // ───────── Büro ─────────
-const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am';
+const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am,verschoben_am';
 export async function rueckListe() {
   const { data, error } = await mitZeit(sb.from('montage_rueck').select(SPALTEN).order('id', { ascending: false }).limit(300)); if (error) throw new Error(error.message);
   // Wartende dürfen nie aus der Liste fallen, auch wenn sie alt sind
@@ -56,4 +56,6 @@ export async function fotoLinks(datei, fotos) {
   if (!fotos.length) return new Map(); const o = datei.replace(/\.XML$/i, '') + '/', { data, error } = await mitZeit(sb.storage.from('montage-fotos').createSignedUrls(fotos.map(f => o + f), 3600));
   if (error) throw new Error(error.message); return new Map(data.map((x, i) => [fotos[i], x.signedUrl]).filter(x => x[1]));
 }
+export const altListe = () => rpc('montage_alt_liste', {});
+export const altEingelesen = id => rpc('montage_alt_eingelesen', { p_id: id });
 export const entscheide = (id, was, notiz) => rpc('montage_entscheiden', { p_id: id, p_was: was, p_notiz: notiz || '' });

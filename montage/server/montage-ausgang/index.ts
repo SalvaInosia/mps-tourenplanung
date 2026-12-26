@@ -2,6 +2,8 @@
 // Anmeldung wie bei „absys-eingang“: Kopfzeile X-Absys-Token (verify_jwt muss ausgeschaltet sein).
 // GET  → { konfig, rueck: [{ id, datei, inhalt, fotos: [{ name, url }] }], warten: [{ id, datei }] }   (inhalt null = nur Fotos)
 // POST { id, ok, fehler } → Quittung    POST { id, eingelesen: true } → AbSys hat die Datei verarbeitet
+// GET liefert außerdem verschieben: [{ art, id, datei }] (Einlesen bestätigt, Datei darf nach Data)
+// POST { ablage: art, id, fehler } → Datei liegt in Data oder Fehler    POST { ordner: [{ datei, zeit }] } → was im Importordner liegt
 // Fotos werden aus der Cloud gelöscht, sobald sie auf dem Server liegen oder der Rücklauf zurück an den Monteur ging.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -46,12 +48,21 @@ Deno.serve(async (req: Request) => {
       }
       const w = await sb.from('montage_rueck').select('id,datei').eq('status', 'geschrieben').eq('ohne_xml', false).is('eingelesen_am', null).order('id').limit(500);
       if (w.error) return antwort({ fehler: w.error.message }, 500);
-      return antwort({ ok: true, konfig: { import_auftrag: cfg.import_auftrag || '', foto_ordner: cfg.foto_ordner || '' }, rueck, warten: w.data || [] });
+      const v = await sb.rpc('montage_ablage');
+      return antwort({ ok: true, verschieben: v.error ? [] : v.data || [], konfig: { import_auftrag: cfg.import_auftrag || '', foto_ordner: cfg.foto_ordner || '' }, rueck, warten: w.data || [] });
     }
     if (req.method !== 'POST') return antwort({ fehler: 'Nur GET/POST.' }, 405);
     const b = await req.json().catch(() => null);
+    if (Array.isArray(b?.ordner)) {
+      const l = b.ordner.slice(0, 2000).filter((x: any) => /^[A-Z]{3}-[A-Za-z0-9-]{3,40}_\d{4}(-\d\d){5}\.XML$/i.test(x?.datei) && !isNaN(Date.parse(x.zeit))).map((x: any) => ({ datei: x.datei, zeit: x.zeit }));
+      const e = await sb.rpc('montage_ordner', { p_dateien: l }); return e.error ? antwort({ fehler: e.error.message }, 500) : antwort({ ok: true });
+    }
     if (!b || !Number.isInteger(b.id)) return antwort({ fehler: 'Angabe fehlt.' }, 400);
     if (b.eingelesen === true) { const e = await sb.from('montage_rueck').update({ eingelesen_am: new Date().toISOString() }).eq('id', b.id).eq('status', 'geschrieben'); return e.error ? antwort({ fehler: e.error.message }, 500) : antwort({ ok: true }); }
+    if (b.ablage === 'neu' || b.ablage === 'alt') {
+      const e = await sb.from(b.ablage === 'neu' ? 'montage_rueck' : 'montage_import').update(b.fehler ? { fehler: String(b.fehler).slice(0, 500) } : { verschoben_am: new Date().toISOString(), fehler: null }).eq('id', b.id);
+      return e.error ? antwort({ fehler: e.error.message }, 500) : antwort({ ok: true });
+    }
     const neu = b.ok === true ? { status: 'geschrieben', geschrieben_am: new Date().toISOString(), fehler: null } : { fehler: String(b.fehler || 'Unbekannter Fehler').slice(0, 500) };
     const r = await sb.from('montage_rueck').update(neu).eq('id', b.id).eq('status', 'offen');
     if (r.error) return antwort({ fehler: r.error.message }, 500);

@@ -200,3 +200,54 @@ end $$;
 revoke all on function public.montage_meine_nr(), public.montage_ich(), public.montage_pruefe_nr(text), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text, jsonb, jsonb, jsonb), public.montage_rueckstand(text), public.montage_entscheiden(bigint, text, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) from public, anon;
 grant execute on function public.montage_ich(), public.montage_auftraege(text), public.montage_abgeben(bigint, text, text, text[], text, boolean, text, jsonb, jsonb, jsonb), public.montage_rueckstand(text), public.montage_entscheiden(bigint, text, text), public.montage_stammdaten(), public.montage_stammdaten_setzen(jsonb) to authenticated;
 revoke all on function public.montage_meine_nr(), public.montage_pruefe_nr(text) from authenticated;
+
+-- Ablage im AbSys-Importordner, solange AbSys nicht selbst aufräumt: Das Skript meldet, was dort liegt,
+-- das Büro bestätigt das Einlesen, danach verschiebt das Skript die Datei nach Data.
+alter table public.montage_rueck add column if not exists verschoben_am timestamptz;
+create table if not exists public.montage_import (
+  id bigint generated always as identity primary key,
+  datei text not null unique,          -- Rückläufer der bisherigen App
+  auftrag_nr text,
+  seit timestamptz,
+  da boolean not null default true,    -- liegt noch im Importordner
+  bestaetigt_am timestamptz,
+  bestaetigt_von uuid,
+  verschoben_am timestamptz,
+  fehler text
+);
+alter table public.montage_import enable row level security;
+revoke all on public.montage_import from anon, authenticated;
+
+create or replace function public.montage_ablage() returns table (art text, id bigint, datei text) language sql stable security definer set search_path = public as $$
+  (select 'neu', m.id, m.datei from montage_rueck m where m.status = 'geschrieben' and not m.ohne_xml and m.eingelesen_am is not null and m.verschoben_am is null order by m.id limit 200)
+  union all
+  (select 'alt', i.id, i.datei from montage_import i where i.da and i.bestaetigt_am is not null and i.verschoben_am is null order by i.id limit 200) $$;
+
+create or replace function public.montage_ordner(p_dateien jsonb) returns void language plpgsql security definer set search_path = public as $$
+begin
+  update montage_import i set da = false where i.da and not exists (select 1 from jsonb_array_elements(p_dateien) x where x->>'datei' = i.datei);
+  insert into montage_import as i (datei, auftrag_nr, seit)
+    select distinct on (x->>'datei') x->>'datei', substring(x->>'datei' from 'A-\d{4}-\d+'), (x->>'zeit')::timestamptz from jsonb_array_elements(p_dateien) x
+    where not exists (select 1 from montage_rueck m where m.datei = x->>'datei')
+  on conflict (datei) do update set da = true, seit = excluded.seit,
+    bestaetigt_am = case when i.verschoben_am is null then i.bestaetigt_am end, bestaetigt_von = case when i.verschoben_am is null then i.bestaetigt_von end, verschoben_am = null
+    where not i.da or i.verschoben_am is not null;
+end $$;
+
+create or replace function public.montage_alt_liste() returns table (id bigint, datei text, auftrag_nr text, monteur_nr text, seit timestamptz, bestaetigt_am timestamptz, fehler text) language plpgsql stable security definer set search_path = public as $$
+begin
+  if not tp_ist_buero() then raise exception 'Nur das Büro kann die Ablage sehen.'; end if;
+  return query select i.id, i.datei, i.auftrag_nr, (select x.monteur_nr from xml_eingang x where x.richtung = 'import' and x.datei = i.datei order by x.id desc limit 1), i.seit, i.bestaetigt_am, i.fehler
+    from montage_import i where i.da and i.verschoben_am is null order by i.seit desc nulls last, i.id desc;
+end $$;
+
+create or replace function public.montage_alt_eingelesen(p_id bigint) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not tp_ist_buero() then raise exception 'Nur das Büro kann das Einlesen bestätigen.'; end if;
+  update montage_import set bestaetigt_am = now(), bestaetigt_von = auth.uid(), fehler = null where id = p_id and da and bestaetigt_am is null;
+  if not found then raise exception 'Hier gibt es nichts zu bestätigen. Bitte die Liste aktualisieren.'; end if;
+end $$;
+revoke all on function public.montage_ablage(), public.montage_ordner(jsonb), public.montage_alt_liste(), public.montage_alt_eingelesen(bigint) from public, anon, authenticated;
+grant execute on function public.montage_alt_liste(), public.montage_alt_eingelesen(bigint) to authenticated;
+do $$ begin if exists (select 1 from pg_roles where rolname = 'service_role') then
+  grant execute on function public.montage_ablage(), public.montage_ordner(jsonb) to service_role; grant all on public.montage_import to service_role; end if; end $$;
