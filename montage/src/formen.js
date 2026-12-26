@@ -1,0 +1,77 @@
+// Formmerkmale der Heizkörper (FM 1 bis 10) je Gruppe, mit eigenen einfachen Skizzen.
+// Die Zahlen sind die Schlüssel, die AbSys im Feld HKM_FM erwartet („F1=1;F3=1;…“).
+const svg = (d, w = 64, h = 40) => `<svg viewBox="0 0 ${w} ${h}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
+const pf = (d, a = '') => `<path d="${d}" ${a}/>`, kasten = (x, y, w, h, r = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
+const VOLL = 'fill="currentColor" stroke="none"', DICK = 'stroke-width="4"', FEIN = 'stroke-width="1" opacity=".6"';
+const reihe = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
+// Welle über die Breite: ein Stück Pfad je 16 Punkte ab x = 0
+const welle = (stueck, y = 26) => pf(`M0 ${y}` + reihe(4, () => stueck));
+const trapez = welle('h4l3 -12h6l3 12'), spitz = welle('h2l6 -13l6 13h2'), rund = welle('c4 0 3 -13 8 -13s4 13 8 13');
+const doppelt = welle('h1l2 -10h3l1.5 5h1l1.5 -5h3l2 10h1'), dreifach = welle('h.5l2 -10h2l1.5 5l1.5 -5h1l1.5 5l1.5 -5h2l2 10h.5');
+const glatt = pf('M2 20H62');
+const waffel = reihe(5, i => pf(`M${8 + i * 12} 4V36`)) + reihe(3, i => pf(`M4 ${10 + i * 10}H60`));
+const rippen = (oben, unten) => reihe(5, i => pf(`M${12 + i * 10} ${oben}V${unten}`));
+const PROFIL = {
+  1: pf('M22 28L27 12H37L42 28Z'), 2: '<circle cx="32" cy="20" r="9"/>', 3: pf('M24 10H32A10 10 0 0 1 32 30H24Z'), 4: kasten(23, 11, 18, 18), 5: pf('M22 29L32 11L42 29Z'), 6: pf('M22 29V18L32 10L42 18V29Z'),
+  7: '<ellipse cx="32" cy="20" rx="15" ry="8"/>', 8: pf('M41 12H32A8 8 0 0 0 32 28H41V24H33A4 4 0 0 1 33 16H41Z'), 9: pf('M22 10V22A10 10 0 0 0 42 22V10H37V21A5 5 0 0 1 27 21V10Z'), 10: pf('M16 26V22A8 8 0 0 1 32 22A8 8 0 0 1 48 22V26Z'),
+  11: pf('M11 26V22A7 7 0 0 1 25 22A7 7 0 0 1 39 22A7 7 0 0 1 53 22V26Z'), 12: pf('M32 17C26 6 14 8 16 18C17 24 24 24 26 23C24 30 30 33 32 27C34 33 40 30 38 23C40 24 47 24 48 18C50 8 38 6 32 17Z'),
+  13: pf('M18 26A14 14 0 0 1 46 26Z'), 14: pf('M22 30V10A20 20 0 0 1 42 30Z'), 15: pf('M25 12H39A10 10 0 0 1 39 28H25A10 10 0 0 1 25 12Z'), 16: pf('M32 8C26 17 23 20 23 24A9 9 0 0 0 41 24C41 20 38 17 32 8Z'), 17: kasten(14, 15, 36, 10),
+  18: pf('M20 20L26 10H38L44 20L38 30H26Z'), 19: pf('M14 24Q32 8 50 24Z'), 20: pf('M20 10H26L32 23L38 10H44L35 30H29Z'), 21: pf('M18 26A15 15 0 0 1 46 26A20 20 0 0 0 18 26Z'), 22: pf('M40 10H32A10 10 0 0 0 32 30H40Z'),
+};
+const PROFILNAME = { 1: 'Trapez', 2: 'Rund', 3: 'D-Profil', 4: 'Quadratisch', 5: 'Dreieckig', 6: 'Fünfeckig', 7: 'Oval, eiförmig', 8: 'C-Profil', 9: 'U-Profil', 10: 'Doppelt gewölbt', 11: 'Dreifach gewölbt', 12: 'Schmetterling', 13: 'Halbkreis, Halboval', 14: 'Viertelkreis', 15: 'Abgeflachter Kreis', 16: 'Tropfen', 17: 'Rechteckig, Flachrohr', 18: 'Sechseckig und mehr', 19: 'Halboval schmal', 20: 'V-Profil', 21: 'Sichel', 22: 'D gespiegelt', 99: 'Anderes' };
+const profilListe = [2, 3, 22, 7, 17, 4, 13, 1, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 18, 19, 20, 21, 99].map(i => [i, PROFILNAME[i], PROFIL[i]]);
+const OBERFL = [[1, 'Lack'], [2, 'Chrom, Nickel, Gold'], [3, 'Lack und Chrom'], [4, 'Edelstahl'], [5, 'Sonstiges']];
+const koerper = kasten(14, 6, 36, 20, 2);
+const A_STD = koerper + pf('M50 10H60M50 22H60'), A_MITTEL = koerper + pf('M28 26V37M36 26V37'), A_REIT = koerper + pf('M18 26V37M46 26V37');
+const janein = [[1, 'Nein'], [2, 'Ja']];
+const profile7 = [[1, 'Trapez, rechteckig', trapez], [2, 'Spitz', spitz], [3, 'Gerundet', rund], [4, 'Doppelt', doppelt], [5, 'Dreifach', dreifach], [6, 'Glatt, ohne Profil', glatt], [7, 'Waffelförmig', waffel], [12, 'Waagerecht profiliert', reihe(4, i => pf(`M6 ${8 + i * 8}H58`))], [13, 'Bleche vorn, ohne Wasser', pf('M4 12H60', DICK) + reihe(6, i => pf(`M${8 + i * 10} 14V30`))], [14, 'Kanäle vorn, mit Wasser', pf('M4 12H60') + reihe(4, i => kasten(7 + i * 14, 12, 8, 16))], [99, 'Andere']];
+const winkel = [[1, 'Senkrecht 0°', 90], [2, 'Schräg 45°', 45], [3, 'Waagerecht 90°', 0]].map(([v, t, w]) => [v, t, reihe(3, i => `<ellipse cx="${14 + i * 18}" cy="20" rx="8" ry="3" transform="rotate(${-w} ${14 + i * 18} 20)"/>`)]).concat([[4, 'Andere']]);
+const lagen = n => Array.from({ length: n }, (_, i) => [i + 1, i ? (i + 1) + ' Lagen' : '1 Lage', reihe(i + 1, k => pf(`M12 ${20 - i * 3.5 + k * 7}H52`))]);
+const quer = (d, y = [10, 20, 30]) => pf('M10 3V37M54 3V37') + y.map(a => pf(d(a))).join('');
+const f = (nr, name, werte, wenn) => ({ nr, name, werte, wenn });
+export const FORM = {
+  1: [
+    f(1, 'Profil der Vorderfront', profile7), f(2, 'Form der Sicken am Ende', [[0, 'Nicht zutreffend'], [1, 'Rechteckig', pf('M18 40V10H46V40')], [2, 'Spitz', pf('M18 40V22L32 8L46 22V40')], [3, 'Gerundet', pf('M18 40V22A14 14 0 0 1 46 22V40')], [4, 'Trapez', pf('M18 40V20L25 9H39L46 20V40')]], F => F.F4 === '2'),
+    f(3, 'Oberfläche', OBERFL),
+    f(4, 'Wasserkanal oben zu den Sicken', [[0, 'Nicht zutreffend'], [1, 'Erhaben', kasten(4, 4, 56, 9) + rippen(16, 40)], [2, 'Bündig', pf('M4 5H60M4 13H60') + rippen(13, 40)], [3, 'Eingreifend, Sicken gehen hinein', pf('M4 5H60') + rippen(9, 40)], [4, 'Nicht sichtbar', rippen(0, 40)]]),
+    f(5, 'Seitlicher Rand', [[1, 'Endet in der Sicke', pf('M20 2V38M32 2V38M44 2V38M56 2V38M20 2H64M20 38H64')], [2, 'Gleichmäßig profiliert', pf('M10 2V38M22 2V38M34 2V38M46 2V38M10 2H64M10 38H64')], [3, 'Ventil vorn eingebaut', kasten(6, 3, 52, 34, 2) + '<circle cx="48" cy="12" r="5"/>'], [4, 'Ecke besonders geformt', pf('M10 38V16L22 3H62M10 38H62')], [5, 'Umlaufender Rahmen', kasten(5, 3, 54, 34) + kasten(12, 9, 40, 22)]]),
+    f(6, 'Befestigung der Konvektionsbleche', [[0, 'Keine Bleche'], [1, 'Auf den senkrechten Kanälen'], [2, 'In der Sicke'], [3, 'Beides'], [4, 'Zweimal auf dem Kanal'], [5, 'Auf glatter Rückseite'], [6, 'Unterschiedlich'], [7, 'Wasserführende Kanäle']]),
+    f(7, 'Form der Konvektionsbleche', [[0, 'Keine Bleche', glatt], [1, 'Trapez', trapez], [2, 'Spitz', spitz], [3, 'Gerundet', rund], [4, 'Doppelt', doppelt], [5, 'Dreifach', dreifach], [6, 'Rechteckig (90°)', welle('h3v-12h9v12h4')], [7, 'Wasserführend, gerade', reihe(4, i => kasten(4 + i * 15, 12, 9, 16))], [8, 'Wasserführend, geschwungen', welle('c4 0 3 -10 8 -10s4 10 8 10', 22) + welle('c4 0 3 -10 8 -10s4 10 8 10', 32)], [9, 'Sonderform']]),
+    f(8, 'Material der Bleche', [[1, 'Stahlblech'], [2, 'Aluminium']], F => F.F7 !== '0'), f(9, 'Rückseite der Frontplatte', profile7),
+    f(10, 'Anschluss', [[1, 'Standard, seitlich', A_STD], [2, 'Echter Mittelanschluss', A_MITTEL], [3, 'Reitend, unten links und rechts', A_REIT]])],
+  2: [
+    f(1, 'Lage der Verteilrohre', [[0, 'Keine'], [1, 'Umlaufend, U-Rahmen', pf('M10 38V3H54V38', DICK) + pf('M10 14H54M10 24H54')], [2, 'Mittig, symmetrisch', pf('M32 2V38', DICK) + pf('M10 8H54M10 20H54M10 32H54')], [3, 'Leiterform', pf('M10 2V38M54 2V38', DICK) + pf('M10 8H54M10 20H54M10 32H54')], [4, 'Plattenheizkörper', kasten(14, 3, 36, 34, 2)], [5, 'Einseitig', pf('M12 2V38', DICK) + pf('M12 8H54M12 20H54M12 32H54')]]),
+    f(2, 'Profil der Verteilrohre', profilListe),
+    f(3, 'Verlauf der Querstege', [[1, 'Gerade', quer(y => `M10 ${y}H54`)], [2, 'Gleichmäßig gebogen', quer(y => `M10 ${y}Q32 ${y - 9} 54 ${y}`)], [3, 'Gerade und gebogen', quer(y => y === 20 ? `M10 20H54` : `M10 ${y}Q32 ${y - 9} 54 ${y}`)], [4, 'Symmetrisch gewölbt', quer(y => `M10 ${y}C16 ${y - 9} 48 ${y - 9} 54 ${y}`)], [5, 'Asymmetrisch gewölbt', quer(y => `M10 ${y}C14 ${y - 12} 30 ${y - 4} 54 ${y}`)], [6, 'U-förmig', pf('M10 8H46A6 6 0 0 1 46 20H10M10 28H46A5 5 0 0 1 46 37H10')], [7, 'Gerade und U-förmig', pf('M10 6H54M10 14H46A6 6 0 0 1 46 26H10M10 34H54')], [8, 'Umlaufend', kasten(10, 5, 44, 30, 8) + kasten(17, 11, 30, 18, 5)], [9, 'Gerade und umlaufend', kasten(10, 5, 44, 30, 8) + pf('M10 20H54')], [10, 'Ringförmig', '<circle cx="32" cy="20" r="16"/><circle cx="32" cy="20" r="9"/>'], [11, 'Schlangenförmig', pf('M10 5H48A5 5 0 0 1 48 15H16A5 5 0 0 0 16 25H48A5 5 0 0 1 48 35H10')], [12, 'Gewinkelt', quer(y => `M10 ${y}L32 ${y - 8}L54 ${y}`)], [13, 'Gerade und gewölbt', quer(y => y === 10 ? 'M10 10H54' : `M10 ${y}C16 ${y - 7} 48 ${y - 7} 54 ${y}`)]]),
+    f(4, 'Ansatz der Querstege', [[0, 'Nicht zutreffend'], [1, 'Innen ineinandergesteckt'], [2, 'Von vorn aufgesetzt'], [3, 'Von vorn ineinandergesteckt'], [4, 'Seitlich aufgesetzt'], [5, 'Außen ineinandergesteckt'], [6, 'Umlaufend'], [7, 'Anders ineinandergesteckt'], [8, 'Mit Blende oder an Flachrohren']]),
+    f(5, 'Profil der Querstege', profilListe), f(6, 'Enden der Querstege', [[0, 'Nicht freiliegend'], [1, 'Plan', pf('M4 12H44V28H4')], [2, 'Gewölbt', pf('M4 12H36A8 8 0 0 1 36 28H4')], [3, 'Spitz', pf('M4 12H36L48 20L36 28H4')], [4, 'Flach gepresst', pf('M4 12H34L46 19V21L34 28H4')], [5, 'Schräg', pf('M4 12H48L36 28H4')], [6, 'Vertieft', pf('M4 12H44V28H4M36 16V24')]]),
+    f(7, 'Lagen der Querstege', lagen(5)), f(8, 'Stellung bei Flach- oder Ovalrohr', winkel, F => ['7', '17'].includes(F.F5)), f(9, 'Oberfläche', OBERFL),
+    f(10, 'Anschluss', [[1, 'Standard, unten links und rechts', A_REIT], [2, 'Mittelanschluss', A_MITTEL], [3, 'Seitlich', A_STD]])],
+  3: [
+    f(1, 'Bauart', [[1, 'Waagerechte Heizwand', kasten(4, 8, 56, 24) + pf('M4 16H60M4 24H60')], [2, 'Senkrechte Heizwand', kasten(18, 1, 28, 38) + pf('M27 1V39M37 1V39')], [3, 'Waagerechter Konvektor', kasten(4, 14, 56, 12) + reihe(9, i => pf(`M${9 + i * 6} 14V26`))]]),
+    f(2, 'Form der Heizrohre', [[1, 'Rechteckig, gerade', kasten(6, 15, 52, 10)], [2, 'Gebogen', pf('M6 26Q32 6 58 26L58 32Q32 14 6 32Z')], [3, 'Gewinkelt', pf('M6 14H52V34H44V22H6Z')], [4, 'Stirnseite einseitig gewölbt', pf('M6 15H48A5 5 0 0 1 48 25H6Z')], [5, 'Andere']]),
+    f(3, 'Profil der Verteilrohre', profilListe), f(4, 'Lage der Verteilrohre', [[1, 'Nicht sichtbar'], [2, 'Auf der Rückseite aufgesetzt'], [3, 'Auf die Rohrenden gesetzt'], [4, 'Integriert']]),
+    f(5, 'Lamellen', [[1, 'Keine', kasten(4, 12, 56, 16)], [2, 'Ja, senkrecht', reihe(8, i => pf(`M${8 + i * 7} 4V36`))], [3, 'Durchgehend, waagerecht', reihe(5, i => pf(`M4 ${6 + i * 7}H60`))], [4, 'Geteilt', reihe(5, i => pf(`M4 ${6 + i * 7}H28M36 ${6 + i * 7}H60`))], [5, 'Dünne Rohre mit Lamellen innen'], [6, 'Fächerförmig', reihe(7, i => pf(`M32 38L${8 + i * 8} 6`))]]),
+    f(6, 'Ventil vorn eingebaut', janein), f(7, 'Seiten', [[1, 'Offen'], [2, 'Geschlossen, außen keine Lamellen frei'], [3, 'Geschlossen, außen Lamellen frei']]), f(8, 'Abstand zwischen den Flachrohren', janein),
+    f(9, 'Wärmeschutz auf der Rückseite', [[1, 'Nein'], [2, 'Ja, Art unklar'], [3, 'Flachrohr ohne Wasser'], [4, 'Isolierte Abschirmung'], [5, 'Einfacher Blechschirm']]), f(10, 'Anschluss', [[1, 'Standard, gleiche Seite', A_STD], [2, 'Mittelanschluss', A_MITTEL], [3, 'Reitend, beide Seiten', A_REIT]])],
+  4: [
+    f(1, 'Verkleidung', [[1, 'Nein'], [2, 'Ja'], [3, 'Teilweise']]), f(2, 'Vorderansicht', [[1, 'Glatt', kasten(4, 8, 56, 24)], [2, 'Senkrechte Nuten', kasten(4, 8, 56, 24) + reihe(8, i => pf(`M${10 + i * 6.3} 8V32`))], [3, 'Senkrechte Nuten, Seiten glatt', kasten(4, 8, 56, 24) + reihe(4, i => pf(`M${22 + i * 7} 8V32`))], [4, 'Geschlossenes Lamellengitter'], [5, 'Senkrechte Aussparungen', kasten(4, 8, 56, 24) + reihe(4, i => kasten(11 + i * 12, 13, 4, 14))], [6, 'Senkrecht stark profiliert', trapez], [7, 'Offene waagerechte Schlitze', kasten(4, 8, 56, 24) + reihe(3, i => pf(`M10 ${14 + i * 6}H54`))], [8, 'Teilweise waffelförmig'], [9, 'Waffelförmig', waffel], [10, 'Andere']]),
+    f(3, 'Heizrohr', [[1, 'Vollständig umschlossen'], [2, 'Teilweise offen']]), f(4, 'Heizregister', [[1, 'Rundrohr', PROFIL[2]], [2, 'Flach- oder Ovalrohr mit Lamellen', PROFIL[7]], [3, 'Rohrschlange', pf('M6 8H50A6 6 0 0 1 50 20H14A6 6 0 0 0 14 32H58')], [4, 'Flachrohr, U-förmig', pf('M6 10H48A10 10 0 0 1 48 30H6')], [5, 'Kastenförmig', kasten(12, 10, 40, 20)], [6, 'Front wasserführend'], [7, 'Andere']]),
+    f(5, 'Konvektionselemente', [[1, 'Gefaltete Bleche', spitz], [2, 'Blechscheiben', reihe(8, i => pf(`M${8 + i * 7} 6V34`))], [3, 'Schmetterlingsform', PROFIL[12]], [4, 'Drahtgeflecht', waffel], [5, 'Andere']]), f(6, 'Material der Elemente', [[1, 'Stahl'], [2, 'Kupfer'], [3, 'Aluminium']]), f(7, 'Anzahl der Registerblöcke', [[1, '1'], [2, '2'], [3, '3'], [4, '4']]),
+    f(8, 'Anordnung der Register (Bild 1 bis 4 der Anleitung)', [[1, 'Anordnung 1'], [2, 'Anordnung 2'], [3, 'Anordnung 3'], [4, 'Anordnung 4']]), f(9, 'Ventil', [[1, 'Nicht integriert'], [2, 'Integriert']])],
+  5: [
+    f(1, 'Anzahl der Säulen (von der Seite gezählt)', Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1), reihe(i + 1, k => pf(`M${32 - i * 2.8 + k * 5.6} 4V36`))])), f(2, 'Front', [[1, 'Glatt'], [2, 'Mit Verzierungen'], [3, 'Feste Verkleidung, glatt'], [4, 'Profiliert'], [5, 'Stahlguss, große Stirnfläche'], [6, 'Jalousie']]),
+    f(3, 'Kopfform', [[1, 'Kastenförmig', pf('M16 40V8H48V40')], [2, 'Geschwungen', pf('M16 40V18C16 8 24 14 32 8C40 14 48 8 48 18V40')], [3, 'Rund', pf('M16 40V22A16 16 0 0 1 48 22V40')], [4, 'Besondere Form']]), f(4, 'Lage der Nabe', [[1, 'Mittig', kasten(16, 4, 32, 32, 6) + `<circle cx="32" cy="20" r="6"/>`], [2, 'Außermittig', kasten(16, 4, 32, 32, 6) + `<circle cx="40" cy="20" r="6"/>`]]),
+    f(5, 'Anzahl der Luftöffnungen', [1, 2, 3, 4, 5, 6].map(i => [i, String(i)]), (F, art) => /^RR?A$/i.test(art)), f(6, 'Lage der Luftöffnungen', [[1, 'Keine'], [2, 'Oben'], [3, 'Oben in der Front'], [4, 'Unten in der Front'], [5, 'Oben und unten'], [6, 'Weitere']], (F, art) => /^RR?A$/i.test(art)),
+    f(7, 'Verlauf der Lamellen', [[0, 'Keine'], [1, 'Durchgehend', pf('M20 3V37M32 3V37M44 3V37')], [2, 'Durchbrochen', pf('M20 3V16M20 24V37M32 3V16M32 24V37M44 3V16M44 24V37')], [3, 'Ausgearbeitet'], [4, 'Schräg', pf('M14 37L26 3M28 37L40 3M42 37L54 3')], [5, 'Schräg, durchbrochen'], [6, 'Schräg auslaufend'], [7, 'Schräg auslaufend, durchbrochen']], (F, art) => /^RR?A$/i.test(art)),
+    f(8, 'Aussparungen in der Front', janein, (F, art) => /^RR?A$/i.test(art)), f(9, 'Gussnaht sichtbar', janein, (F, art) => /^RR?[AG]$/i.test(art)), f(10, 'Oberfläche', OBERFL)],
+  6: [
+    f(1, 'Lage der Verteilrohre', [[0, 'Nicht definiert'], [1, 'Senkrecht', pf('M12 2V38M52 2V38', DICK) + pf('M12 10H52M12 20H52M12 30H52')], [2, 'Waagerecht', pf('M4 6H60M4 34H60', DICK) + rippen(6, 34)], [3, 'Rahmen', kasten(8, 4, 48, 32)], [4, 'Gitter', waffel]]), f(2, 'Profil der waagerechten Rohre', profilListe), f(3, 'Ansatz der Rohre', [[1, 'Anliegend'], [2, 'Aufgesetzt'], [3, 'Beides'], [4, 'Integriert']]),
+    f(4, 'Profil der senkrechten Rohre', profilListe), f(5, 'Rohrlagen', lagen(5)), f(6, 'Stellung der Rohre', winkel), f(9, 'Sonstiges', [[1, 'Nichts'], [2, 'Ventil vorn'], [3, 'Blechverkleidung'], [4, 'Ventil und Verkleidung']]), f(10, 'Oberfläche', OBERFL)],
+  7: [f(10, 'Anschluss', [[1, 'Standard', A_STD], [2, 'Mittelanschluss', A_MITTEL], [3, 'Reitend', A_REIT]])],
+};
+export const fmLesen = s => Object.fromEntries((s || '').split(';').filter(Boolean).map(x => x.split('=')));
+export const fmText = F => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => 'F' + i).concat('X1').filter(k => F[k] != null && F[k] !== '').map(k => k + '=' + F[k] + ';').join('');
+export const merkmale = (grp, art, F) => (FORM[grp] || []).filter(m => !m.wenn || m.wenn(F, art || ''));
+export const fmName = (grp, nr, wert) => { const w = (FORM[grp] || []).find(m => m.nr === +nr)?.werte.find(x => String(x[0]) === String(wert)); return w ? w[1] : wert == null || wert === '' ? '' : 'Wert ' + wert; };
+export const bildchen = x => x ? svg(x) : '';

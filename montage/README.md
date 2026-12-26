@@ -37,7 +37,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu.
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -52,15 +52,18 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 - Vorhandener Rauchmelder: eigener Knopf. Im Rücklauf ein `AA_RWM_NEW` mit der Bemerkung „Vorhanden, nur aufgenommen“, bei unbekanntem Einbaudatum bleibt `EINBAU` leer.
 - Gateway: am Auftrag, nicht an einer Nutzeinheit (`AA_GTW_LIST`/`AA_GTW_NEW`, Aufbau wie in der bisherigen App 9.02, Portal ist Pflicht). Ein Teil-Rücklauf enthält keine Gateways, sie gehen mit dem letzten Teil mit. Bis ein Testimport bestätigt ist, hält das Büro jeden Rücklauf mit Gateway an.
 
+## Heizkörper-Aufmaß
+
+- **Übernehmen:** alle im Auftrag schon aufgemessenen Heizkörper zur Auswahl, als „Gleicher Heizkörper“ oder „Andere Länge“. Das Foto ist immer neu.
+- **Bibliothek:** Gruppe, Art, Höhe und Tiefe eintragen, passende Bauart antippen. `montage_heizkoerper()` lernt beim Laden der Aufträge aus neuen Rückläufern (Maße) und aus AbSys-Exporten (Bewertung, Feld `HKB_T`). Kein Kundenbezug. Unplausible Aufmaße werden nicht vorgeschlagen.
+- **Formmerkmale:** Bilder je Gruppe, häufige Kombinationen zuerst.
+- **Maßprüfung:** Hinweise bei Zentimetern, vertauschten Maßen, unpassender Tiefe oder unbekannter Art. Bestätigen ist möglich, das Büro sieht den Hinweis.
+- Die Felder G, H und I heißen je Gruppe richtig. „30 x 40“, „Ø 32“ und „5/7/5“ sind dort erlaubt, wo sie vorkommen.
+
 ## Offen, später umsetzen
 
 - [ ] **Testimport Gateway und vorhandener Rauchmelder ohne Einbaudatum** in der Testliegenschaft, vor dem echten Einsatz.
-- [ ] **Heizkörper-Aufmaß schneller und sicherer** (Punkte 1 bis 3 vom Auftraggeber gewünscht, Bau wartet auf Freigabe):
-  1. Übernahme aus bereits aufgenommenen Heizkörpern des Auftrags: „Gleicher Heizkörper“ (alle Maße) oder „Gleiche Bauart, andere Länge“ (Baulänge leer). Heutiger Knopf übernimmt nur den letzten.
-  2. Formmerkmale als Bildauswahl je Heizkörpergruppe, nach der Erfassungsanleitung von Visual Therm. Das PDF selbst und seine Bilder nicht ins Repo (öffentlich), Formen als eigene Skizzen.
-  3. Prüfung auf unplausible Maße. Dabei die Felder G, H und I je Gruppe richtig benennen: bei Badheizkörpern Quersteg-Maß, -Anzahl und -Gruppen, bei Heizwänden Flachrohr-, Rohrverteiler- und Lamellenmaß usw. Dort sind auch Angaben wie „30 x 40“ und „5/7/5“ gültig, die App lässt derzeit nur Zahlen zu.
-  4. Vorschlag der Formmerkmale aus dem Foto, nur als Vorschlag mit Bestätigung; vorher an vorhandenen Fotos messen.
-- [ ] **Heizkörper-Bibliothek** (vorgeschlagen, wartet auf Freigabe): alle Bauarten aus bisherigen Rückläufern, neue kommen von selbst dazu. Ohne Kundenbezug und nur in der Datenbank.
+- [ ] **Heizkörper, zweite Stufe:** CMID in die Datei schreiben (`HKM_CMID`, erst nach Testimport), Bewertungsfaktor als Kontrollwert im Büro, Vorschlag der Formmerkmale aus dem Foto (nur mit Bestätigung, vorher an vorhandenen Fotos messen).
   - Bewertung kommt aus `HKB_T` im AbSys-Export zurück (TB07 Hersteller, TB08 Modell, TB09 CMID, TB10 Bewertungsfaktor, TB12 Leistung in Watt), Zuordnung über die Gerätenummer.
   - Der Faktor hängt auch vom HKV-Typ und der Bauhöhe ab. Hochrechnen nur über die Länge und nur bei gleicher CMID, Bauart, Höhe, Tiefe und gleichem HKV-Typ. Nur Kontrollwert für das Büro, maßgeblich bleibt die Bewertung in AbSys.
   - CMID im Rücklauf (`HKM_CMID`) erst nach einem Testimport.
@@ -69,7 +72,7 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 ## Grenzen
 
 - Prüfung Rauchmelder (RMP) ist gesperrt, es gibt dafür keine echte Beispieldatei. Tausch Rauchmelder (RTA, RTN) ist nach dem Aufbau der alten App umgesetzt, aber nicht mit echten Rückläufern verglichen.
-- Heizkörper-Formmerkmale F01 bis F10 werden als Zahl eingegeben, ohne Bilder.
+- Die Skizzen der Formmerkmale (`src/formen.js`) sind eigene Vereinfachungen. Wo ein Bild fehlt, steht nur der Text; die Zahl entspricht der Erfassungsanleitung.
 - Bis zum Senden liegen Eingaben und Fotos nur auf dem Handy. Browserdaten nicht löschen.
 - Den Export verschiebt niemand mehr nach `Export\Auftrag\Data`, das hat bisher die alte App ausgelöst.
 - Unterschriften bleiben im Foto-Speicher von Supabase und stehen nicht in der XML.

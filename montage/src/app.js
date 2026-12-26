@@ -3,10 +3,11 @@ import * as DB from './speicher.js';
 import * as S from './server.js';
 import { zip } from './zip.js';
 import { scanne } from './scan.js';
-import { DEMO_AUFTRAG, DEMO_STAMM } from './demo.js';
+import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
+import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
-const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {} };
+const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null };
 const $ = (q, w = document) => w.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -195,17 +196,52 @@ function neuTeil(z, typ, pfad, rwm) {
   ${rwm ? '' : `<details class="mini"><summary>Funkmodul und Hinweis</summary>${feld(p + 'modul', 'Funkmodul-Nummer', z.modul, { modus: 'numeric' })}${feld(p + 'hinw', 'Hinweis', z.hinw)}</details>`}
   ${fotoFeld(z.fotos, p + 'fotos', z.vorhanden ? 'Foto mit Nummer' : 'Foto neues Gerät', 2, rwm ? 'RWM' : '')}`;
 }
+// Heizkörper-Bibliothek: Bauarten aus bisherigen Aufträgen, ohne Kundenbezug
+let bibRoh, bibFertig = [];
+const bib = () => { const roh = auftrag()?.demo ? DEMO_HK : Z.hkBib; if (roh !== bibRoh) { bibRoh = roh; bibFertig = K.baueBibliothek(roh); } return bibFertig; };
+const hkKurz = h => [h.hoch, h.tief].filter(Boolean).join(' × ') + (h.g ? ', ' + (h.grp === '1' ? 'Sicken ' : h.grp === '5' ? 'Glied ' : 'Steg ') + h.g : '');
+const hkLang = h => h.lang ? h.lang + (h.grp === '5' ? ' Glieder' : ' mm lang') : 'ohne Länge';
+const BAU = ['grp', 'art', 'hoch', 'tief', 'g', 'h', 'i', 'j', 'modell', 'fm'];
+function bibTeil(h) {
+  if (!h.grp) return '';
+  const l = K.sucheBauart(bib(), h), genau = l.length === 1 && BAU.slice(0, 7).every(k => l[0][k] === (h[k] || ''));
+  if (genau && (h.fm || !l[0].fm)) return l[0].wert ? `<p class="mut">Bekannte Bauart, in AbSys bewertet als ${esc(l[0].wert)}.</p>` : '<p class="mut">Bekannte Bauart.</p>';
+  if (!l.length) return h.art && h.hoch && h.tief ? '<p class="mut">Neue Bauart. Bitte alle Maße aufnehmen, nach dem Senden steht sie allen zur Auswahl.</p>' : '';
+  return `<h3>Bekannte Bauarten, antippen zum Übernehmen</h3>${l.slice(0, 5).map(b => `<button class="kz" data-t="bauart" data-id="${esc(b.id)}"><b>${esc(b.art)} · ${esc(hkKurz(b))}</b><small>${esc([b.wert || b.j, b.n + '-mal aufgenommen', b.fm && 'mit Formmerkmalen'].filter(Boolean).join(' · '))}</small></button>`).join('')}${l.length > 5 ? `<p class="mut">${l.length - 5} weitere. Höhe und Tiefe eintragen grenzt ein.</p>` : ''}`;
+}
+function fmTeil(h) {
+  if (!FORM[h.grp]) return '<p class="mut">Zuerst die Heizkörpergruppe wählen.</p>';
+  const F = fmLesen(h.fm), M = merkmale(h.grp, h.art, F), oft = K.haeufigeFm(bib(), h.grp, h.art).filter(x => x !== h.fm), da = M.filter(m => F['F' + m.nr] != null).length;
+  const kurz = fm => { const G = fmLesen(fm); return merkmale(h.grp, h.art, G).filter(m => G['F' + m.nr] != null && ![3, 8].includes(m.nr)).slice(0, 4).map(m => { const w = m.werte.find(x => String(x[0]) === G['F' + m.nr]); return w ? `<span>${bildchen(w[2]) || ''}<small>${esc(m.name)}</small>${esc(w[1])}</span>` : ''; }).join(''); };
+  return `${!da && oft.length ? `<h3>Häufige Kombinationen, antippen zum Übernehmen</h3>${oft.map(x => `<button class="kombi" data-t="fmKombi" data-fm="${esc(x)}">${kurz(x)}</button>`).join('')}` : ''}
+  <button class="b zweit sm" data-t="fmStart">${da ? 'Formmerkmale ändern' : 'Nach Bildern wählen'}</button>
+  ${da ? `<div class="fml">${M.map(m => { const v = F['F' + m.nr], w = m.werte.find(x => String(x[0]) === v); return `<button data-t="fmEins" data-nr="${m.nr}"><i>${w ? bildchen(w[2]) : ''}</i><span><small>${m.nr}. ${esc(m.name)}</small>${v != null ? esc(fmName(h.grp, m.nr, v)) : '<em>offen</em>'}</span></button>`; }).join('')}</div><button class="link" data-t="fmLeer">Formmerkmale löschen</button>` : ''}
+  <label class="haken"><input type="checkbox" data-f="fm.X1" ${F.X1 === '1' ? 'checked' : ''}> Fernfühler</label>`;
+}
+// Formmerkmal für Merkmal: Bild antippen, danach kommt das nächste
+let fmLauf = null;
+function fmBlatt(nr, weiter) {
+  const h = ger().hk, F = fmLesen(h.fm), M = merkmale(h.grp, h.art, F), m = M.find(x => x.nr === nr), i = M.indexOf(m); fmLauf = { nr, weiter };
+  blatt(`<div class="bk"><h2>${esc(m.name)}</h2><button class="link" data-t="fmFertig">Fertig</button></div><p class="mut">Formmerkmal ${nr}${weiter ? ` · ${i + 1} von ${M.length}` : ''}</p><div class="fmg">${m.werte.map(([v, t, b]) => `<button data-t="fmWert" data-v="${v}" class="${F['F' + nr] === String(v) ? 'an' : ''}">${bildchen(b)}<span>${esc(t)}</span><small>${v}</small></button>`).join('')}</div>${weiter ? `<div class="reihe zwei"><button class="b zweit" data-t="fmZurueck" ${i ? '' : 'disabled'}>Zurück</button><button class="b zweit" data-t="fmWeiter">Überspringen</button></div>` : ''}`);
+}
 function hkTeil(g, offen) {
-  const h = g.hk || {}, F = Object.fromEntries((h.fm || '').split(';').filter(Boolean).map(x => x.split('='))), gl = h.grp === '5', zahl = { modus: 'decimal', max: 7 }, frei = !!h.g && !K.SICKEN.includes(h.g) || h.gFrei;
-  return `<details class="block" ${g.hk || offen ? 'open' : ''}><summary>Heizkörper-Aufmaß</summary><button class="b zweit sm" data-t="hkVorher">Vom letzten Heizkörper übernehmen</button>
-  ${auswahl('hk.grp', 'Heizkörpergruppe', h.grp, Object.entries(K.HK_GRUPPEN))}<label class="f"><span>Heizkörperart</span><input data-f="hk.art" list="hkart" value="${esc(h.art)}" autocomplete="off"></label><datalist id="hkart">${(K.HK_ARTEN[h.grp] || []).map(x => `<option value="${x}">`).join('')}</datalist>
-  <div class="paar drei">${feld('hk.lang', gl ? 'Anzahl Glieder' : 'Baulänge mm', h.lang, gl ? { modus: 'numeric', max: 3 } : zahl)}${feld('hk.hoch', 'Bauhöhe mm', h.hoch, zahl)}${feld('hk.tief', 'Bautiefe mm', h.tief, zahl)}</div>
-  <div class="paar">${auswahl('hk.gw', 'Sickenteilung mm', frei ? 'frei' : h.g, [...K.SICKEN.map(x => [x, x.replace('.', ',')]), ['frei', 'Andere Zahl']])}${frei ? feld('hk.g', 'Andere Sickenteilung', h.g, zahl) : ''}</div>
-  <div class="paar">${feld('hk.h', 'Nabenabstand mm', h.h, zahl)}${feld('hk.i', 'Zusatzmaß mm', h.i, zahl)}</div>
+  const h = g.hk || {}, L = K.hkFeld(h.grp, h.art), P = K.HK_BEISPIEL[h.grp] || {}, frei = !!h.g && !K.SICKEN.includes(h.g) || h.gFrei;
+  const m = (k, o = {}) => feld('hk.' + k, L[k], h[k], { ...(k === 'lang' && h.grp === '5' ? { modus: 'numeric', max: 3 } : P[k] || K.hkMass(h.grp, k, '1/2') ? { max: 20, ph: P[k] } : { modus: 'decimal', max: 7 }), ...o });
+  return `<details class="block" ${g.hk || offen ? 'open' : ''}><summary>Heizkörper-Aufmaß</summary>${hkVorhandene(g).length ? '<button class="b zweit" data-t="hkWahl">Heizkörper aus diesem Auftrag übernehmen</button>' : ''}
+  ${auswahl('hk.grp', 'Heizkörpergruppe', h.grp, Object.entries(K.HK_GRUPPEN))}<label class="f"><span>Heizkörperart</span><input data-f="hk.art" list="hkart" value="${esc(h.art)}" autocomplete="off" autocapitalize="characters"><small id="arttext">${esc(K.artText(h.grp, h.art))}</small></label><datalist id="hkart">${(K.HK_ARTEN[h.grp] || []).map(x => `<option value="${x}">`).join('')}</datalist>
+  <div class="paar">${m('hoch')}${m('tief')}</div><div id="bib">${bibTeil(h)}</div>
+  <div class="paar">${m('lang')}${!h.grp || h.grp === '1' ? auswahl('hk.gw', L.g, frei ? 'frei' : h.g, [...K.SICKEN.map(x => [x, x.replace('.', ',')]), ['frei', 'Andere Zahl']]) : m('g')}</div>${frei && (!h.grp || h.grp === '1') ? feld('hk.g', 'Andere Sickenteilung', h.g, { modus: 'decimal', max: 7 }) : ''}
+  <div class="paar">${m('h')}${m('i')}</div>
   <div class="paar">${feld('hk.j', 'Hersteller', h.j)}${feld('hk.modell', 'Modell', h.modell)}</div>
   <div class="paar">${auswahl('hk.l', 'Montagepunkt', h.l, K.HK_MONTAGE)}${auswahl('hk.ahkv', 'HKV am Heizkörper', h.ahkv, ['1', '2', '3', '4'], { leer: false })}</div>
   ${fotoFeld(h.fotos, 'hk.fotos', 'Fotos Heizkörper', 4, 'HK')}
-  <details class="mini"><summary>Formmerkmale F01 bis F10</summary><div class="fm">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => feld('fm.F' + i, 'F' + String(i).padStart(2, '0'), F['F' + i], { modus: 'numeric', max: 2 })).join('')}</div><label class="haken"><input type="checkbox" data-f="fm.X1" ${F.X1 === '1' ? 'checked' : ''}> Fernfühler</label>${feld('hk.cmid', 'CMID, falls bekannt', h.cmid)}</details>${feld('hk.bem', 'Bemerkung zum Aufmaß', h.bem)}</details>`;
+  <section class="fmb"><h3>Formmerkmale</h3>${fmTeil(h)}</section>${feld('hk.bem', 'Bemerkung zum Aufmaß', h.bem)}</details>`;
+}
+// Alle Heizkörper, die in diesem Auftrag schon aufgemessen sind, gleiche nur einmal, neueste zuerst
+function hkVorhandene(g) {
+  const a = auftrag(), da = new Set(), n0 = hier().ne;
+  return Object.entries(a.erf.ne).flatMap(([ne, n]) => n.geraete.filter(x => x !== g && x.hk?.grp && x.hk.art && !x.hkGleich).map(x => ({ ne, hk: x.hk, raum: x.zt?.raum || x.raum || neListe(a).find(q => q.id === ne)?.geraete.find(q => q.id === x.id)?.RAUM })))
+    .sort((x, y) => (y.ne === n0) - (x.ne === n0) || (y.hk.zeit || 0) - (x.hk.zeit || 0)).filter(x => { const k = [...BAU, 'lang', 'l'].map(q => x.hk[q] || '').join('|'); return !da.has(k) && da.add(k); });
 }
 function seiteGeraet() {
   const g = ger(), o = origin(), rwm = istRwm(g, o), s = +g.status, typ = o?.TYP || g.typ, a = auftrag();
@@ -328,15 +364,19 @@ function uebernimm(t, fertig) {
   if (f === 'ohneDatum') { g.ohneDatum = v === '1'; if (g.ohneDatum) g.einbau = ''; geaendert(g); return neuMalen(); }
   if (f === 'hkGleich') { g.hkGleich = v === '1'; g.hkNeu = v === '0'; geaendert(g); return neuMalen(); }
   if (f === 'hk.gw') { g.hk ||= {}; g.hk.gFrei = v === 'frei'; g.hk.g = v === 'frei' ? '' : v; g.hk.ahkv ||= '1'; g.hk.zeit = Date.now(); geaendert(g); return neuMalen(); }
-  if (/^hk\.(lang|hoch|tief|g|h|i)$/.test(f)) { const n = K.mass(v); if (n !== null) v = n; if (fertig) t.value = v; }
+  if (/^hk\.(lang|hoch|tief|g|h|i)$/.test(f)) { const n = K.hkMass(g.hk?.grp, f.slice(3), v); if (n !== null) { if (fertig) v = n; } if (fertig) t.value = v; }
+  if (f === 'hk.art' && fertig) { v = K.hkArt(g.hk?.grp, v); t.value = v; }
+  // In einer anderen Gruppe bedeuten Art, Zusatzfelder und Formmerkmale etwas anderes
+  if (f === 'hk.grp' && g.hk?.grp && g.hk.grp !== v) Object.assign(g.hk, { art: '', g: '', h: '', i: '', fm: '', gFrei: false });
   if (f === 'nrFalsch') { g.nrFalsch = v === '1'; if (!g.nrFalsch) g.nrIst = ''; geaendert(g); return neuMalen(); }
   if (f === 'nrIst') v = v.trim().toUpperCase();
   if (f === 'status') { const w = v === 'W', fo = v === 'F', le = v === 'N'; if (w || le) v = '1'; if (le !== !!g.leer) { g.leer = le; g.grund = le ? 'Modernisierung' : ''; if (le) Object.assign(g, { stand: '', ohneStand: '', stichWert: '', stichDatum: '', stichNein: false, nrFalsch: false, nrIst: '' }); } if (fo) v = '2'; if (fo !== !!g.fort) { g.fort = fo; g.grund = ''; if (fo) { Object.assign(g, { stand: '', ohneStand: '', stichWert: '', stichDatum: '', stichNein: false, nrFalsch: false, nrIst: '' }); if ((o?.TYP || g.typ) === '100') g.grund = 'Heizkörpertausch ohne Altgerät'; } } if (w !== !!g.wieder) { g.zt = null; g.wieder = w; } }
   if (/(^|\.)nr$/.test(f)) { v = v.trim() ? K.geraeteNr(v, rwm) : ''; const p = f.slice(0, -2) + 'barcode', alt = hol(g, p); if (alt && K.geraeteNr(K.barcode(alt)?.nr || '', rwm) !== v) setz(g, p, ''); const w = $(`[data-tipp="${f.slice(0, -2)}"]`); if (w) w.hidden = !v || !!hol(g, p); }
   if (/(^|\.)(stand|stichWert)$/.test(f)) { const n = K.stand(v); if (n !== null) v = n; if (fertig) t.value = v; }
-  if (f.startsWith('fm.')) { const F = Object.fromEntries((g.hk?.fm || '').split(';').filter(Boolean).map(x => x.split('='))); F[f.slice(3)] = v; setz(g, 'hk.fm', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => 'F' + i).concat('X1').filter(k => F[k]).map(k => k + '=' + F[k] + ';').join('')); }
+  if (f.startsWith('fm.')) setz(g, 'hk.fm', fmText({ ...fmLesen(g.hk?.fm), [f.slice(3)]: v }));
   else setz(g, f, v);
   if (/^(hk|fm)\./.test(f)) { g.hk.ahkv ||= '1'; g.hk.zeit = Date.now(); }
+  if (/^hk\.(art|lang|hoch|tief|g|h|i)$/.test(f) && $('#bib')) { $('#bib').innerHTML = bibTeil(g.hk); if (f === 'hk.art') $('#arttext').textContent = K.artText(g.hk.grp, g.hk.art); }
   if (f === 'status') {
     if (+v === 1 || +v === 2) { g.ausbau ||= jetztDatum(); if (+v === 1 && !rwm) g.grund ||= ''; }
     if (g.wieder && !g.zt) { g.grund ||= (o?.TYP || g.typ) === '100' ? 'Heizkörpertausch mit Altgerät' : ''; g.zt = { nr: K.ohneA(o?.NR || g.nr), raum: o?.RAUM || g.raum || '', zi: o?.ZI || '', einbau: jetztDatum(), stand: g.stand || '', standAuto: true, name: o ? o.HERSTZ || o.DESCM || '' : g.name, herst: o ? o.HERSTH || o.HNAME || '' : g.herst, key: o ? o.RECIDZ || '' : g.key, ejahr: o ? o.EJAHR : g.ejahr, hzww: o?.WMZ_HZWW, bauart: o?.BAUART, fotos: [], barcode: '' }; }
@@ -349,7 +389,7 @@ function uebernimm(t, fertig) {
   if (g.hk && !g.hk.grp && !['art', 'lang', 'hoch', 'tief', 'g', 'h', 'i', 'j', 'l', 'fm', 'bem', 'cmid', 'modell'].some(k => g.hk[k]) && !g.hk.gFrei && !(g.hk.fotos || []).length) delete g.hk;
   if (f === 'zt.einbau' && +g.status === 1) g.ausbau = v;
   geaendert(g);
-  if (fertig && (['status', 'typ', 'hk.grp', 'zt.einbau', 'stichNein'].includes(f))) neuMalen();
+  if (fertig && (['status', 'typ', 'hk.grp', 'zt.einbau', 'stichNein'].includes(f) || f === 'hk.art' && g.hk?.grp === '7')) neuMalen();
   else if (fertig && hier().geprueft) $('#pruef').innerHTML = pruefHtml(K.pruefeGeraet(lese(a), a.erf, hier().ne, g));
 }
 
@@ -455,6 +495,8 @@ async function holen(leise) {
     if (Z.ich.rolle === 'monteur' && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     else if (!Z.einst.monteurNr && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     const st = await S.stammdaten(); if (st?.geraete?.length) { Z.stamm = st; await DB.setzeWert('stamm', st); }
+    // Ohne Bibliothek geht alles andere trotzdem
+    await S.heizkoerper().then(async x => { if (x?.mass) { Z.hkBib = x; await DB.setzeWert('hkBib', x); } }).catch(() => {});
     await sendeWartende();
     let neu = 0; const probleme = [];
     if (Z.einst.monteurNr) {
@@ -603,7 +645,18 @@ const TUN = {
     } catch (e) { blattZu(); melde(e.name === 'NotAllowedError' ? 'Kein Zugriff auf die Kamera. Bitte im Browser erlauben oder die Nummer eintippen.' : e.message, 'schlecht'); }
   },
   licht: async () => { TUN.licht.an = !TUN.licht.an; if (TUN.licht.s && !(await TUN.licht.s.licht(TUN.licht.an))) melde('Dieses Gerät hat kein schaltbares Licht.'); },
-  hkVorher: () => { const a = auftrag(), g = ger(), l = Object.values(a.erf.ne).flatMap(n => n.geraete).filter(x => x !== g && x.hk?.grp).sort((x, y) => (x.hk.zeit || 0) - (y.hk.zeit || 0)).pop(); if (!l) return melde('In diesem Auftrag gibt es noch kein Aufmaß.'); g.hkGleich = false; g.hk = { ...structuredClone(l.hk), fotos: g.hk?.fotos || [], bem: '', cmid: '' }; geaendert(g); neuMalen(); },
+  hkWahl: () => {
+    const l = hkVorhandene(ger()); TUN.hkNimm.l = l;
+    blatt(`<div class="bk"><h2>Heizkörper übernehmen</h2><button class="link" data-t="blattZu">Schließen</button></div><p class="mut">Das Foto wird immer neu gemacht.</p>${l.map((x, i) => { const b = (x.hk.fotos || []).find(q => q?.f); return `<section class="hkw">${b ? `<img data-foto="${esc(b.f)}" alt="">` : '<i></i>'}<div><b>${esc(x.hk.art)} · ${esc(hkKurz(x.hk))}</b><p class="mut">${esc([hkLang(x.hk), 'NE ' + x.ne, raumName(x.raum)].filter(Boolean).join(' · '))}</p></div><button class="b sm" data-t="hkNimm" data-i="${i}">Gleicher Heizkörper</button><button class="b zweit sm" data-t="hkNimm" data-i="${i}" data-laenge="1">${x.hk.grp === '5' ? 'Andere Gliederzahl' : 'Andere Länge'}</button></section>`; }).join('')}`); bilder($('#blatt'));
+  },
+  hkNimm: t => { const g = ger(), h = structuredClone(TUN.hkNimm.l[+t.dataset.i].hk), neu = !!t.dataset.laenge; g.hkGleich = false; g.hk = { ...h, lang: neu ? '' : h.lang, fotos: g.hk?.fotos || [], bem: '', cmid: '', zeit: Date.now() }; geaendert(g); blattZu(); neuMalen(); if (neu) $('[data-f="hk.lang"]')?.focus(); },
+  bauart: t => { const g = ger(), b = bib().find(x => x.id === t.dataset.id), h = g.hk ||= {}; for (const k of BAU) if (b[k] || !['j', 'modell', 'fm'].includes(k)) h[k] = b[k]; h.gFrei = false; h.ahkv ||= '1'; h.zeit = Date.now(); geaendert(g); neuMalen(); if (!h.lang) $('[data-f="hk.lang"]')?.focus(); },
+  fmKombi: t => { const g = ger(), x = fmLesen(g.hk.fm).X1; g.hk.fm = fmText({ ...fmLesen(t.dataset.fm), X1: x }); geaendert(g); neuMalen(); },
+  fmStart: () => { const h = ger().hk; fmBlatt(merkmale(h.grp, h.art, fmLesen(h.fm))[0].nr, true); }, fmEins: t => fmBlatt(+t.dataset.nr, false),
+  fmWert: t => { const g = ger(), F = fmLesen(g.hk.fm); F['F' + fmLauf.nr] = t.dataset.v; const ok = new Set(merkmale(g.hk.grp, g.hk.art, F).map(m => 'F' + m.nr).concat('X1')); g.hk.fm = fmText(Object.fromEntries(Object.entries(F).filter(([k]) => ok.has(k)))); g.hk.ahkv ||= '1'; geaendert(g); if (fmLauf.weiter) TUN.fmWeiter(); else TUN.fmFertig(); },
+  fmWeiter: () => { const h = ger().hk, n = merkmale(h.grp, h.art, fmLesen(h.fm)).find(m => m.nr > fmLauf.nr); if (n) fmBlatt(n.nr, true); else TUN.fmFertig(); },
+  fmZurueck: () => { const h = ger().hk, n = merkmale(h.grp, h.art, fmLesen(h.fm)).filter(m => m.nr < fmLauf.nr).pop(); if (n) fmBlatt(n.nr, true); },
+  fmFertig: () => { blattZu(); neuMalen(); }, fmLeer: () => { const g = ger(); g.hk.fm = fmText({ X1: fmLesen(g.hk.fm).X1 }); geaendert(g); neuMalen(); },
   fotoAuf: t => { const g = ger(), x = hol(g, t.dataset.p).filter(y => y?.f)[+t.dataset.i]; blatt(`<img class="gross" data-foto="${esc(x.f)}" alt="Foto"><p class="mut">${esc(x.d)}</p><div class="reihe zwei"><button class="b zweit" data-t="fotoWeg" data-p="${t.dataset.p}" data-f="${esc(x.f)}">Löschen</button><button class="b" data-t="blattZu">Schließen</button></div>`); bilder($('#blatt')); },
   fotoWeg: async t => { const g = ger(), f = t.dataset.name || t.getAttribute('data-f'); setz(g, t.dataset.p, hol(g, t.dataset.p).filter(x => x?.f !== f)); await DB.loescheFoto(f); geaendert(g); blattZu(); neuMalen(); },
   sigNeu: () => {
@@ -651,7 +704,7 @@ document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]
 
 // ───────────────────────── Start ─────────────────────────
 (async () => {
-  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
+  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib')]); Z.einst = await DB.wert('einst') || Z.einst; }
   catch { $('#app').innerHTML = '<main><div class="tipp schlecht"><b>Dieser Browser kann keine Daten auf dem Gerät speichern.</b> Bitte kein privates Fenster verwenden.</div></main>'; return; }
   for (const a of [...Z.auftraege]) { if (a.rueck) delete a.rueck.laeuft; try { lese(a); } catch { Z.auftraege = Z.auftraege.filter(x => x !== a); } }
   if (!Z.stamm && Z.auftraege.some(a => a.demo)) Z.stamm = DEMO_STAMM;

@@ -92,8 +92,23 @@ export const HK_GRUPPEN = { 1: 'Plattenheizkörper', 2: 'Badheizkörper', 3: 'Ko
 export const HK_ARTEN = {
   1: ['P', 'PC', 'PK', 'PKC', 'PKP', 'PKPC', 'PKKP', 'PKKPC', 'PKKPK', 'PKKPKC', 'PKKPKP', 'PKKPKPC', 'PPC', 'GP', 'GPC', 'GPK', 'GPKC', 'GPKP', 'GPKPC', 'GPKKP', 'GPKKPC', 'GPKKPK', 'GPKKPKC'],
   2: ['Bad'], 3: ['KV', 'LP', 'LPL', 'LPLLPL', 'LPLLPLLPL', 'LPLPL', 'P', 'PL', 'PLLP', 'PLLPL', 'PLP', 'PLPL', 'PLPLP', 'PP', 'PPP', '3PL', '3LPL', '4PL', '4LPL', '5PL', '5LPL'],
-  4: ['RKV', 'FKV'], 5: ['RS', 'RR', 'RG', 'RRG', 'RA', 'RRA', 'RK', 'RP', 'Falt-RS', 'Bank', 'Schrank'], 6: ['RW', 'SHK'], 7: ['R', 'RL', 'BK', 'NK', 'BWK'],
+  4: ['RKV', 'FKV'], 5: ['RS', 'RRS', 'RR', 'RG', 'RRG', 'RA', 'RRA', 'RK', 'RP', 'Falt-RS', 'Bank', 'Schrank'], 6: ['RW', 'SHK'], 7: ['R', 'RL', 'BK', 'NK', 'BWK'],
 };
+// Die Felder G, H und I bedeuten je Gruppe etwas anderes (Erfassungsanleitung Visual Therm)
+const HK_FELD = {
+  1: { lang: 'Baulänge mm', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', g: 'Sickenteilung mm', h: 'Nabenabstand mm', i: 'Zusatzmaß, Teillänge mm' },
+  2: { lang: 'Baulänge mm', hoch: 'Bauhöhe mm', tief: 'Rahmenprofil mm', g: 'Quersteg-Maß mm', h: 'Anzahl Querstege', i: 'Quersteg-Gruppen' },
+  3: { lang: 'Baulänge mm', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', g: 'Flachrohr-Maß mm', h: 'Verteilrohr-Maß mm', i: 'Lamellenhöhe mm' },
+  4: { lang: 'Baulänge mm', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', g: 'Länge Heizregister mm', h: 'Höhe Heizregister mm', i: 'Tiefe Heizregister mm' },
+  5: { lang: 'Anzahl Glieder', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', g: 'Länge je Glied mm', h: 'Nabenabstand mm', i: 'Fußhöhe, Kammerbreite mm' },
+  6: { lang: 'Baulänge mm', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', g: 'Rohr waagerecht mm', h: 'Rohr senkrecht mm', i: 'Anzahl Heizrohre' },
+};
+const HK_FELD7 = { R: { g: 'Kernrohr mm', h: 'Lamellenhöhe mm', i: 'Lamellenabstand mm' }, BK: { g: 'Schachthöhe h4 mm', h: 'Luftkanal A1/A2/A3 mm', i: 'Schachttiefe T mm' }, NK: { g: 'Schachthöhe h4 mm', h: 'Nischenhöhe h1 mm', i: 'Maße h2/h3 mm' } };
+HK_FELD7.RL = HK_FELD7.R; HK_FELD7.BWK = HK_FELD7.NK;
+export const hkFeld = (grp, art) => String(grp) === '7' ? { lang: 'Länge berippt/gesamt mm', hoch: 'Bauhöhe mm', tief: 'Bautiefe mm', ...(HK_FELD7[String(art || '').toUpperCase()] || HK_FELD7.R) } : HK_FELD[grp] || HK_FELD[1];
+export const HK_BEISPIEL = { 2: { tief: 'z. B. 30 x 40 oder Ø 32', i: 'z. B. 5/7/5' }, 3: { g: 'z. B. 11 x 70' }, 6: { g: 'z. B. Ø 25' }, 7: { lang: 'z. B. 900/1000', h: 'z. B. 20/20/50' } };
+// In diesen Feldern sind auch Angaben wie „30 x 40“, „Ø 32“ oder „5/7/5“ richtig
+const HK_TEXT = { 2: 'tief g h i', 3: 'g h i', 5: 'i', 6: 'g h', 7: 'lang hoch tief g h i' };
 export const SICKEN = ['25', '30', '33.3', '40', '50', '54', '60'];
 export const OHNE_STAND = ['Display leer oder defekt', 'Nicht ablesbar', 'Gerät fehlt', 'Gerät beschädigt'];
 // Warum ein Gerät nicht getauscht wurde; „nicht mehr vorhanden“ ist eine eigene Auswahl beim Gerät
@@ -121,6 +136,20 @@ export function stand(s) {
 }
 // Maße: „33,3“ → „33.3“; leer bleibt leer; Text → null
 export function mass(s) { const t = String(s ?? '').trim().replace(',', '.'); return !t ? '' : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? String(Number(t)) : null; }
+// Zusammengesetzte Maße: „30x40“ → „30 x 40“, „6+6+8“ → „6/6/8“; ohne Zahl oder mit anderem Text → null
+export function massText(s) {
+  const einfach = mass(s); if (einfach !== null) return einfach;
+  const t = String(s).trim().replace(/,/g, '.').replace(/\s*[x×*]\s*/gi, ' x ').replace(/\s*[+/]\s*/g, '/').replace(/^(?:ø|dn|d(?:urchmesser)?)\s*(?=\d)/i, 'Ø ').trim();
+  return t.length <= 20 && /^(Ø )?\d+(\.\d+)?((\/| x )\d+(\.\d+)?)*$/.test(t) ? t : null;
+}
+export const hkMass = (grp, feld, v) => (HK_TEXT[grp] || '').split(' ').includes(feld) ? massText(v) : mass(v);
+export const hkArt = (grp, art) => { const a = String(art || '').trim(), b = String(grp) === '2' && /^(HWT|HTW|HWZ|HT)$/i.test(a) ? 'Bad' : a; return (HK_ARTEN[grp] || []).find(x => x.toLowerCase() === b.toLowerCase()) || (/^[a-z]+$/.test(b) ? b.toUpperCase() : b); };
+// „PKKPC“ in Worten, damit ein Buchstabendreher auffällt
+export function artText(grp, art) {
+  if (String(grp) !== '1' || !/^G?[PKC]+$/.test(art || '')) return '';
+  const p = (art.match(/P/g) || []).length, k = (art.match(/K/g) || []).length;
+  return [p + (p === 1 ? ' Platte' : ' Platten') + (art[0] === 'G' ? ', Front glatt' : ''), k ? k + (k === 1 ? ' Konvektionsblech' : ' Konvektionsbleche') : 'ohne Konvektionsbleche', art.includes('C') ? 'mit Verkleidung' : 'ohne Verkleidung'].join(', ');
+}
 export const geraeteNr = (nr, rwm) => { const n = String(nr ?? '').trim().toUpperCase(); return /^A\d/.test(n) ? n : n.padStart(rwm ? 12 : 9, '0'); };
 // Kennzeichen A: Vor einer Wiedermontage benennt das Büro das alte Gerät in AbSys um (12345678 → A12345678).
 // Das wieder montierte Gerät behält die Nummer ohne A, sonst gäbe es sie zweimal.
@@ -399,17 +428,75 @@ const hatFoto = l => (l || []).some(x => x?.f);
 const nrLeer = n => !n || /^0+$/.test(n);
 export const hatStichtag = typ => ['100', '200', '210'].includes(String(typ));
 export function pruefeAufmass(hk) {
-  const f = [], h = hk || {}, m = (k, n) => { if (h[k] && mass(h[k]) === null) f.push('Aufmaß: ' + n + ' muss eine Zahl sein.'); };
-  if (!h.grp) return ['Aufmaß: Heizkörpergruppe fehlt.'];
-  const glieder = h.grp === '5', soll = [['art', 'Heizkörperart'], ['lang', glieder ? 'Anzahl Glieder' : 'Baulänge'], ...(h.grp === '7' ? [] : [['hoch', 'Bauhöhe'], ['tief', 'Bautiefe']])];
-  for (const [k, n] of soll) if (!String(h[k] || '').trim()) f.push('Aufmaß: ' + n + ' fehlt.');
-  m('lang', glieder ? 'Anzahl Glieder' : 'Baulänge'); m('hoch', 'Bauhöhe'); m('tief', 'Bautiefe'); m('g', 'Sickenteilung'); m('h', 'Nabenabstand'); m('i', 'Zusatzmaß');
+  const f = [], h = hk || {}; if (!h.grp) return ['Aufmaß: Heizkörpergruppe fehlt.'];
+  const glieder = h.grp === '5', L = hkFeld(h.grp, h.art), n = k => L[k].replace(/ mm$/, ''), text = k => (HK_TEXT[h.grp] || '').split(' ').includes(k);
+  if (!String(h.art || '').trim()) f.push('Aufmaß: Heizkörperart fehlt.');
+  for (const k of ['lang', ...(h.grp === '7' ? [] : ['hoch', 'tief'])]) if (!String(h[k] || '').trim()) f.push('Aufmaß: ' + n(k) + ' fehlt.');
+  for (const k of ['lang', 'hoch', 'tief', 'g', 'h', 'i']) if (h[k] && hkMass(h.grp, k, h[k]) === null) f.push('Aufmaß: ' + n(k) + (text(k) ? ' ist nicht lesbar. Erlaubt sind Zahlen und Angaben wie 30 x 40, Ø 32 oder 5/7/5.' : ' muss eine Zahl sein.'));
   if (glieder && h.lang && mass(h.lang) !== null && (+mass(h.lang) > 100 || +mass(h.lang) % 1)) f.push('Aufmaß: Bei Radiatoren die Anzahl der Glieder eintragen, nicht Millimeter.');
-  if (['1', '2'].includes(h.grp) && !h.g) f.push('Aufmaß: Sickenteilung fehlt.');
-  if (glieder && !h.g && !h.h) f.push('Aufmaß: Sickenteilung oder Nabenabstand fehlt.');
+  if (['1', '2'].includes(h.grp) && !h.g) f.push('Aufmaß: ' + n('g') + ' fehlt.');
+  if (glieder && !h.g && !h.h) f.push('Aufmaß: ' + n('g') + ' oder ' + n('h') + ' fehlt.');
   if (!hatFoto(h.fotos)) f.push('Foto vom Heizkörper fehlt.');
   return f;
 }
+// Unplausible Maße: nur Hinweise, der Monteur kann sie bestätigen. Grenzen an 1055 bisherigen Aufmaßen geprüft.
+export function pruefeMasse(hk) {
+  const h = hk || {}, r = [], z = k => { const x = mass(h[k]); return x ? +x : 0; }, l = z('lang'), o = z('hoch'), t = z('tief'), g = z('g'), sag = x => r.push('Aufmaß: ' + x);
+  if (!h.grp || h.grp === '7') return r;
+  const art = hkArt(h.grp, h.art); if (art && !HK_ARTEN[h.grp].includes(art)) sag('Die Heizkörperart „' + art + '“ gibt es in dieser Gruppe nicht. Tippfehler?');
+  if (o && o < 100 && h.grp !== '3' && h.grp !== '4') sag('Bauhöhe ' + o + ' mm ist sehr klein. In Zentimetern gemessen?');
+  if (o > 2600) sag('Bauhöhe ' + o + ' mm ist sehr groß. Eine Null zu viel?');
+  if (t && o && t > o && h.grp !== '3' && h.grp !== '4') sag('Bautiefe (' + t + ') ist größer als die Bauhöhe (' + o + '). Vertauscht?');
+  if (h.grp !== '5') {
+    if (l && l < 200) sag('Baulänge ' + l + ' mm ist sehr kurz. ' + (h.grp === '1' && l < 60 ? 'Ist das ein Radiator mit ' + l + ' Gliedern?' : 'In Zentimetern gemessen?'));
+    if (l > 4500) sag('Baulänge ' + l + ' mm ist sehr lang. Eine Null zu viel?');
+  } else if (l > 60) sag(l + ' Glieder sind ungewöhnlich viele. Bitte nachzählen.');
+  if (h.grp === '1') {
+    if (o > 1000 && l && l < 1000) sag('Bauhöhe ' + o + ' und Baulänge ' + l + ': Vertauscht? Nur bei senkrechten Heizkörpern richtig.');
+    const p = (art.match(/P/g) || []).length, [von, bis] = { 1: [8, 90], 2: [60, 130], 3: [125, 200] }[p] || [0, 9999];
+    if (t && (t < von || t > bis)) sag('Bautiefe ' + t + ' mm passt nicht zu ' + art + ' (' + p + (p === 1 ? ' Platte' : ' Platten') + '). Bitte Tiefe und Art prüfen.');
+    if (g && (g < 20 || g > 80)) sag('Sickenteilung ' + g + ' mm ist unüblich (meist 33 oder 40).');
+  }
+  if (h.grp === '2') { if (l && o && l > o) sag('Badheizkörper sind meist höher als breit. Baulänge ' + l + ' und Bauhöhe ' + o + ' vertauscht?'); if (z('h') > 80) sag(z('h') + ' Querstege sind sehr viele. Hier zählt die Anzahl, nicht das Maß.'); }
+  if (h.grp === '5') { if (t && (t < 50 || t > 300)) sag('Bautiefe ' + t + ' mm ist für einen Radiator unüblich.'); if (z('h') && z('h') <= 80) sag('Nabenabstand ' + z('h') + ' mm ist sehr klein. Gehört der Wert zu „Länge je Glied“?'); if (g && (g < 25 || g > 120)) sag('Länge je Glied ' + g + ' mm ist unüblich (meist 45 bis 60).'); }
+  return r;
+}
+
+// ───────────────────────── Heizkörper-Bibliothek ─────────────────────────
+const HK_BAU = ['grp', 'art', 'hoch', 'tief', 'g', 'h', 'i'];
+const meiste = l => Object.entries(l).filter(x => x[0]).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+// Führt gleiche Bauarten zusammen und lässt aus, was die Maßprüfung beanstandet. wert: Hersteller und Modell aus der Bewertung in AbSys
+export function baueBibliothek(roh) {
+  const m = new Map();
+  for (const [grp, art0, hoch, tief, g, h, i, fm, herst, modell, n] of roh?.mass || []) {
+    const b = { grp, art: hkArt(grp, art0) }; let ok = !!HK_ARTEN[grp]?.includes(b.art);
+    for (const [k, v] of Object.entries({ hoch, tief, g, h, i })) { const x = hkMass(grp, k, v); if (x === null) ok = false; b[k] = x; }
+    // Bisher stand die Gliedlänge oft im Feld Nabenabstand. 33 und 33,3 sind dieselbe Sickenteilung.
+    if (grp === '5' && !b.g && +b.h > 0 && +b.h <= 80) { b.g = b.h; b.h = ''; }
+    if (grp === '1' && b.g === '33') b.g = '33.3';
+    if (['1', '2', '5'].includes(grp) && !b.g) continue;
+    if (!ok || (grp !== '7' && (!b.hoch || !b.tief)) || pruefeMasse(b).length) continue;
+    const id = HK_BAU.map(k => b[k]).join('|'), e = m.get(id) || { ...b, id, n: 0, F: {}, J: {}, M: {} };
+    e.n += n; e.F[fm] = (e.F[fm] || 0) + n; e.J[String(herst || '').trim()] = (e.J[String(herst || '').trim()] || 0) + n; e.M[modell] = (e.M[modell] || 0) + n; m.set(id, e);
+  }
+  const nah = (a, b, d) => Math.abs(+a - +b) <= d;
+  return [...m.values()].map(({ F, J, M, ...e }) => {
+    const w = [...new Map((roh.wert || []).filter(x => x[0] === e.grp && hkArt(x[0], x[1]) === e.art && nah(x[2], e.hoch, 6) && nah(x[3], e.tief, 6) && (!e.g || !+x[4] || nah(x[4], e.g, 1))).map(x => [x[5], (x[6] + ' ' + x[7]).replace(/\s*\([^)]*$/, '').replace(/\s+/g, ' ').trim()])).values()];
+    return { ...e, fm: meiste(F), j: meiste(J), modell: meiste(M), wert: w.length === 1 ? w[0] : '' };
+  }).sort((a, b) => b.n - a.n);
+}
+// Vorschläge: Gruppe muss gleich sein, alles schon Eingetragene muss passen (Höhe und Tiefe auf 6 mm genau)
+export function sucheBauart(bib, hk) {
+  if (!hk?.grp || !(hk.art || hk.hoch)) return [];
+  const art = hkArt(hk.grp, hk.art), passt = (k, b) => { const v = String(hk[k] || ''); return !v || (['hoch', 'tief', 'g'].includes(k) && mass(v) && mass(b[k]) ? Math.abs(+mass(v) - +mass(b[k])) <= (k === 'g' ? 0.5 : 6) : v === b[k]); };
+  return bib.filter(b => b.grp === hk.grp && (!art || b.art === art) && ['hoch', 'tief', 'g', 'h', 'i'].every(k => passt(k, b)));
+}
+// Häufigste Kombinationen der Formmerkmale, zuerst die derselben Heizkörperart
+export function haeufigeFm(bib, grp, art, max = 3) {
+  const z = {}; for (const b of bib) if (b.grp === grp && b.fm && !/X1/.test(b.fm)) z[b.fm] = (z[b.fm] || 0) + b.n * (b.art === hkArt(grp, art) ? 100 : 1);
+  return Object.entries(z).sort((a, b) => b[1] - a[1]).slice(0, max).map(x => x[0]);
+}
+
 const UNBEKANNT = '?';
 // Raum „Unbekannt“ nur mit Begründung, das Büro sieht nach
 function pruefeRaum(o, was, f, b) {
@@ -514,7 +601,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
   }
   // Aufmaß: neu ohne Vorgänger und Neuaufnahme immer, beim Tausch nur wenn der Heizkörper geändert wurde
   if (typ === '100' && !(rwm)) {
-    if (g.hk && !g.hkGleich) f.push(...pruefeAufmass(g.hk));
+    if (g.hk && !g.hkGleich) { f.push(...pruefeAufmass(g.hk)); h.push(...pruefeMasse(g.hk)); }
     else if (g.art === 'neu' || (g.art === 'alt' && (tauscht(s) || s === 4))) f.push('Heizkörper-Aufmaß fehlt.');
     else if (tauscht(s) && platz) f.push('Heizkörper-Aufmaß fehlt.');
     else if (tauscht(s) && !g.hkGleich) f.push('Heizkörper: Bitte „unverändert“ bestätigen oder neu aufmessen.');

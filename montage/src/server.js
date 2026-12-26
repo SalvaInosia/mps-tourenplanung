@@ -33,6 +33,7 @@ async function rpc(name, args) {
 export const ich = () => rpc('montage_ich');
 export const auftraege = nr => rpc('montage_auftraege', { p_monteur: nr });
 export const stammdaten = () => rpc('montage_stammdaten');
+export const heizkoerper = () => rpc('montage_heizkoerper');
 export const setzeStammdaten = d => rpc('montage_stammdaten_setzen', { p_daten: d });
 export async function sende(rueck, holeFoto) {
   await braucheSitzung();

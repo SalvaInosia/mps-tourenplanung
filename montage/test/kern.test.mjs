@@ -129,3 +129,18 @@ test('Vorhandener Rauchmelder', () => {
   const a = K.leseAuftrag(DEMO_AUFTRAG), g = { art: 'rwm', uid: 'r', vorhanden: true, eigen: '1', nr: '000000000001', typ: '1500', raum: 'FL', einbau: '01.05.2022', bis: '2032', name: 'R', barcode: 'x', fotos: bild, ok: true }, p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { ...g, ...x });
   assert.deepEqual(p({}), { fehler: [], hinweise: [], buero: [] }); assert.match(p({ eigen: '' }).fehler.join(), /Fremdgerät/); assert.match(p({ bis: '' }).fehler.join(), /Austauschjahr/); assert.match(p({ raum: '' }).fehler.join(), /Raum fehlt/); assert.deepEqual(arten(p({ raum: '?', raumGrund: 'dunkel' })), ['raum']);
 });
+
+test('Aufmaß: Feldnamen je Gruppe, zusammengesetzte Maße, Maßprüfung', () => {
+  assert.equal(K.massText('30x40'), '30 x 40'); assert.equal(K.massText('Ø32'), 'Ø 32'); assert.equal(K.massText('6+6+8'), '6/6/8'); assert.equal(K.massText('33,3'), '33.3'); assert.equal(K.massText('D Profil'), null); assert.equal(K.hkMass('1', 'tief', '30x40'), null);
+  assert.equal(K.hkFeld('2').h, 'Anzahl Querstege'); assert.match(K.hkFeld('7', 'bk').h, /Luftkanal/); assert.equal(K.hkArt('2', 'HWT'), 'Bad'); assert.equal(K.hkArt('5', 'falt-rs'), 'Falt-RS'); assert.equal(K.hkArt('1', 'pkkpc'), 'PKKPC');
+  const p = x => K.pruefeMasse({ grp: '1', art: 'PKKPC', lang: '1000', hoch: '600', tief: '100', g: '33', ...x }).join(' ');
+  assert.equal(p({}), ''); assert.match(p({ hoch: '60' }), /Zentimetern/); assert.match(p({ hoch: '1200', lang: '600' }), /Vertauscht/); assert.match(p({ tief: '70', art: 'PKKPKPC' }), /3 Platten/); assert.match(p({ lang: '20000' }), /Null zu viel/); assert.match(p({ art: 'POC' }), /Tippfehler/); assert.match(p({ grp: '2', art: 'Bad', lang: '1500', hoch: '600', tief: '30 x 40' }), /vertauscht/); assert.equal(p({ grp: '5', art: 'RS', lang: '20', hoch: '600', tief: '110', g: '50' }), '');
+});
+test('Heizkörper-Bibliothek: Zusammenführen und Suchen', () => {
+  const b = K.baueBibliothek({ mass: [['1', 'pkkpc', '600', '100', '33', '', '', '', '', '', 5], ['1', 'PKKPC', '600', '100', '33', '', '', 'F1=1;', 'Kermi', '', 2], ['1', 'POC', '600', '65', '33', '', '', '', '', '', 9], ['1', 'PKPC', '600', '750', '33', '', '', '', '', '', 1], ['5', 'RS', '600', '110', '', '50', '', '', '', '', 2], ['5', 'rs', '600', '110', '50', '', '', '', '', '', 1], ['2', 'HWT', '1500', '30x40', '25', '24', '', '', '', '', 1]], wert: [['1', 'PKKPC', '600', '102', '33', '1', 'Kermi', 'X'], ['5', 'RS', '600', '110', '50', '9', 'Werk', 'R (50'], ['5', 'RS', '600', '110', '50', '9', 'Werk', 'R (50']] });
+  assert.deepEqual(b.map(x => [x.art, x.n, x.fm, x.j, x.wert]), [['PKKPC', 7, 'F1=1;', 'Kermi', 'Kermi X'], ['RS', 3, '', '', 'Werk R'], ['Bad', 1, '', '', '']]); assert.equal(K.sucheBauart(b, { grp: '1', art: 'PKKPC', hoch: '605' }).length, 1); assert.equal(K.sucheBauart(b, { grp: '1', art: 'PKKPC', hoch: '900' }).length, 0); assert.equal(K.sucheBauart(b, { grp: '1' }).length, 0); assert.deepEqual(K.haeufigeFm(b, '1', 'PKKPC'), ['F1=1;']);
+});
+test('Formmerkmale: Schlüssel eindeutig, Zuordnung zur Gruppe', async () => {
+  const M = await import('../src/formen.js'); for (const [g, l] of Object.entries(M.FORM)) { assert.ok(K.HK_GRUPPEN[g]); assert.deepEqual(l.map(m => m.nr), [...new Set(l.map(m => m.nr))].sort((a, b) => a - b)); for (const m of l) assert.equal(new Set(m.werte.map(x => x[0])).size, m.werte.length, g + '/' + m.nr); }
+  assert.equal(M.fmText({ F10: '1', F1: '2', X1: '1', F6: '0', F3: '' }), 'F1=2;F6=0;F10=1;X1=1;'); assert.ok(!M.merkmale('5', 'RS', {}).some(m => m.nr === 5)); assert.ok(M.merkmale('5', 'RA', {}).some(m => m.nr === 5)); assert.ok(M.merkmale('1', 'PK', { F4: '2' }).some(m => m.nr === 2));
+});

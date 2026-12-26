@@ -112,3 +112,13 @@ test('Edge Function und Server-Skript legen XML und Fotos ab', async t => {
   // Vorhandene Datei mit anderem Inhalt bleibt unangetastet und wird gemeldet
   await db.exec(`update montage_rueck set status = 'offen', fotos = '{}' where datei = '${r.datei}'`); writeFileSync(join(imp, r.datei), 'fremd'); const zwei = await lauf(); assert.equal(zwei.code, 1); assert.equal(readFileSync(join(imp, r.datei), 'utf8'), 'fremd'); assert.match((await db.query('select fehler from montage_rueck where datei = $1', [r.datei])).rows[0].fehler, /anderem Inhalt/);
 });
+test('Heizkörper-Bibliothek lernt aus Rückläufern und Bewertungen', async () => {
+  await db.exec(lies('server/02-heizkoerper.sql')); await db.exec(lies('server/02-heizkoerper.sql'));
+  const hkm = '<AA_HKM ID="1"><HKM_GRP>1</HKM_GRP><HKM_ART>PKKPC</HKM_ART><HKM_LANG>1000</HKM_LANG><HKM_HOCH>600</HKM_HOCH><HKM_TIEF>100</HKM_TIEF><HKM_FDG>33</HKM_FDG><HKM_FM>F1=1;</HKM_FM></AA_HKM>', neu = (r, x) => db.query('insert into xml_eingang (datei, richtung, auftrag_nr, inhalt) values ($1,$1,$2,$3) returning id', [r, 'A-2026-5001', x]);
+  await neu('import', `<?xml version="1.0" encoding="UTF-8"?><A><AA_METER>${hkm}</AA_METER><AA_NEW_METER>${hkm}</AA_NEW_METER></A>`); await neu('import', '<A><AA_HKM>kaputt');
+  await neu('export', '<A><AA_METER><NR>4711</NR><HERSTZ>HKV X</HERSTZ><HKB_T>TB01=1;TB02=PKKPC;TB03=1000;TB04=600;TB05=100;TB06=33;TB07=Vogel &amp; Noot;TB08=Modell;TB09=77;TB10=1.3400;TB12=2255;</HKB_T></AA_METER><AA_METER><NR>4712</NR><HERSTZ>HKV X</HERSTZ><HKB_T>TB01=1;TB02=PKKPC;TB03=1000;TB04=600;TB05=100;TB06=33;TB07=Vogel &amp; Noot;TB08=Modell;TB09=77;TB10=1.3400;TB12=2255;TB14=2;</HKB_T></AA_METER></A>');
+  const [{ j }] = await als(M1, 'select montage_heizkoerper() j'), [{ j: k }] = await als(M1, 'select montage_heizkoerper() j'), bib = K.baueBibliothek(j);
+  assert.deepEqual(j.mass.find(x => x[1] === 'PKKPC'), ['1', 'PKKPC', '600', '100', '33', '', '', 'F1=1;', '', '', 2]); assert.deepEqual(j, k); assert.doesNotMatch(JSON.stringify(j), /4711|A-2026/);
+  const b = bib.find(x => x.art === 'PKKPC' && x.g === '33.3'); assert.equal(b.n, 2); assert.equal(b.wert, 'Vogel & Noot Modell'); assert.equal((await db.query(`select count(*)::int n from montage_hk_gelesen where fehler is not null`)).rows[0].n, 1); assert.equal(+(await db.query('select faktor from montage_hk_wert')).rows[0].faktor, 1.34);
+  await assert.rejects(als(X1, 'select montage_heizkoerper()'), /Berechtigung/); await assert.rejects(als(M1, 'select * from montage_hk_mass'), /permission denied/); await assert.rejects(als(M1, 'select montage_hk_lernen()'), /permission denied/);
+});
