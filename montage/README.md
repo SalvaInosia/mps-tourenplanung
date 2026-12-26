@@ -51,6 +51,12 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 - [ ] **Geräteart bei neuen und alten Geräten** (wartet auf Freigabe): Vorauswahl Heizkostenverteiler statt Kaltwasserzähler, dazu ein Tippfeld mit Vorschlägen, z. B. „warm“ oder „HKV“, das Geräteart und Gerätetyp in einem Schritt findet.
 - [ ] **Vorhandenen Rauchmelder aufnehmen** (wartet auf Freigabe): eigener Knopf neben „Rauchmelder einbauen“, Angabe „unser Gerät“ oder „Fremdgerät“, Gerätetyp aus dem Katalog (auch Fremdgeräte), tatsächliches Einbaudatum oder „unbekannt“, Austauschjahr, Foto. In der Bemerkung steht „Vorhanden, nur aufgenommen“, damit das Büro es von einer Montage unterscheidet.
 - [ ] **Gateway einbauen oder aufnehmen** (wartet auf Freigabe): auf Auftragsebene, nicht in einer Nutzeinheit. Nummer per Scan, Gerätetyp aus dem Katalog, Raum, Lage, Standort, Einbaudatum, Bemerkung, zwei Fotos. Steht ein Gateway in der Materialliste, erinnert die App beim Abschluss daran. Es gibt keinen echten Rücklauf mit Gateway, daher vor dem Einsatz ein Testimport.
+- [ ] **Raum „Unbekannt“** (vorgeschlagen, noch nicht bestätigt): nur mit Begründung, geht zur Freigabe.
+- [ ] **Heizkörper-Aufmaß schneller und sicherer** (vorgeschlagen, noch nicht bestätigt):
+  1. Übernahme aus bereits aufgenommenen Heizkörpern des Auftrags: „Gleicher Heizkörper“ (alle Maße) oder „Gleiche Bauart, andere Länge“ (Baulänge leer). Heutiger Knopf übernimmt nur den letzten.
+  2. Formmerkmale als Bildauswahl je Heizkörpergruppe, nach dem Thermosoft-Handbuch (PDF kommt vom Auftraggeber).
+  3. Prüfung auf unplausible Maße.
+  4. Vorschlag der Formmerkmale aus dem Foto, nur als Vorschlag mit Bestätigung; vorher an vorhandenen Fotos messen.
 - [ ] **Testimport Stufe 5, Wiedermontage mit A** (braucht den AbSys-Rechner). Zu klären: Klappt der Tausch `A12345678` → `12345678`, wenn das A schon im Auftrag steht, und auch, wenn das Büro es erst nach der Montage setzt? Bis dahin bleiben Wiedermontagen ohne A gesperrt (`montage_wieder_frei`); solche mit A im Auftrag hält das Büro an und trägt sie von Hand ein.
 
 ## Grenzen
