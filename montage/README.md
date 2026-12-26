@@ -47,6 +47,7 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
 ## Offen, später umsetzen
 
+- [ ] **Räume mit Volltextsuche** (wartet auf Freigabe nach den laufenden Tests). Statt der langen Auswahlliste ein Suchfeld wie beim Gerätetyp: findet Kürzel und Namen, z. B. „bad“ oder „BD“. Gilt überall, wo ein Raum gewählt wird: altes Gerät, neues Gerät, Rauchmelder, Wiedermontage, Dokumentation.
 - [ ] **Testimport Stufe 5, Wiedermontage mit A** (braucht den AbSys-Rechner). Zu klären: Klappt der Tausch `A12345678` → `12345678`, wenn das A schon im Auftrag steht, und auch, wenn das Büro es erst nach der Montage setzt? Bis dahin bleiben Wiedermontagen ohne A gesperrt (`montage_wieder_frei`); solche mit A im Auftrag hält das Büro an und trägt sie von Hand ein.
 
 ## Grenzen
