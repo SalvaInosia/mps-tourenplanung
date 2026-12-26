@@ -49,6 +49,8 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
 - [ ] **Räume mit Volltextsuche** (wartet auf Freigabe nach den laufenden Tests). Statt der langen Auswahlliste ein Tippfeld mit Vorschlägen wie bei der Lage: findet Kürzel und Namen, z. B. „bad“ oder „BD“. Gilt überall, wo ein Raum gewählt wird: altes Gerät, neues Gerät, Rauchmelder, Wiedermontage, Dokumentation.
 - [ ] **Geräteart bei neuen und alten Geräten** (wartet auf Freigabe): Vorauswahl Heizkostenverteiler statt Kaltwasserzähler, dazu ein Tippfeld mit Vorschlägen, z. B. „warm“ oder „HKV“, das Geräteart und Gerätetyp in einem Schritt findet.
+- [ ] **Vorhandenen Rauchmelder aufnehmen** (wartet auf Freigabe): eigener Knopf neben „Rauchmelder einbauen“, Angabe „unser Gerät“ oder „Fremdgerät“, Gerätetyp aus dem Katalog (auch Fremdgeräte), tatsächliches Einbaudatum oder „unbekannt“, Austauschjahr, Foto. In der Bemerkung steht „Vorhanden, nur aufgenommen“, damit das Büro es von einer Montage unterscheidet.
+- [ ] **Gateway einbauen oder aufnehmen** (wartet auf Freigabe): auf Auftragsebene, nicht in einer Nutzeinheit. Nummer per Scan, Gerätetyp aus dem Katalog, Raum, Lage, Standort, Einbaudatum, Bemerkung, zwei Fotos. Steht ein Gateway in der Materialliste, erinnert die App beim Abschluss daran. Es gibt keinen echten Rücklauf mit Gateway, daher vor dem Einsatz ein Testimport.
 - [ ] **Testimport Stufe 5, Wiedermontage mit A** (braucht den AbSys-Rechner). Zu klären: Klappt der Tausch `A12345678` → `12345678`, wenn das A schon im Auftrag steht, und auch, wenn das Büro es erst nach der Montage setzt? Bis dahin bleiben Wiedermontagen ohne A gesperrt (`montage_wieder_frei`); solche mit A im Auftrag hält das Büro an und trägt sie von Hand ein.
 
 ## Grenzen
