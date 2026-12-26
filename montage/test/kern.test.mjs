@@ -106,3 +106,8 @@ test('ZIP ist lesbar', async () => {
   const { unzipSync, strFromU8 } = await import('fflate').catch(() => ({})); const b = new Uint8Array(await zip([{ name: 'ä.xml', daten: new TextEncoder().encode('hallo') }]).arrayBuffer());
   if (unzipSync) assert.equal(strFromU8(unzipSync(b)['ä.xml']), 'hallo'); else assert.equal(b[0], 0x50);
 });
+test('Neuer Rauchmelder wird als erledigt gemeldet, wie in der bisherigen App ab 9.02', () => {
+  const g = { art: 'rwm', uid: 'r', nr: '000007700001', typ: '1500', raum: 'FL', einbau: '15.01.2027', name: 'Rauchmelder', datum: '15.01.2027 09:00', fotos: [], ok: true };
+  const x = K.erzeugeRuecklauf(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>9<'), { ne: { '0001': { datum: '15.01.2027 09:00', stat: 1, geraete: [g] } } }, { mitaNr: '7', jetzt: new Date(2027, 0, 15), datei: 'ZTN-A-2026-9001.XML' }).xml;
+  assert.match(x, /<AA_RWM_NEW ID="0001-1500-000007700001">[\s\S]*?<STATUS>1<\/STATUS>[\s\S]*?<\/AA_RWM_NEW>/);
+});

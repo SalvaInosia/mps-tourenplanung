@@ -287,7 +287,8 @@ function bestandRwm(k, g, ne, mita) {
 
 function neuesGeraet(g, ne, mita, rwmAlsMeter) {
   const id = [ne, g.typ, g.nr].join('-');
-  if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g, ne, mita, '0');
+  // Stand der bisherigen App ab 9.02: neue Rauchmelder mit STATUS 1 (bis 8.92 war es 0)
+  if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g, ne, mita, '1');
   const o = { ...g, ne, mita, memo: memoText(g), status: String(g.status ?? 1), hz: g.herstLeer ? '' : g.name, hh: g.herstLeer ? '' : g.herst };
   if (g.art === 'neu') return { t: 'AA_NEW_METER', a: { ID: id }, c: [...liste({ ...o, stand: g.stand || '0.000' }, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'EINBAU:einbau', 'FAKTOR:_', 'EINBAU_STD:stand', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl(g), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk && !g.hkGleich ? [hkmEl(g.hk, id)] : [])] };
   const s = +o.status;
