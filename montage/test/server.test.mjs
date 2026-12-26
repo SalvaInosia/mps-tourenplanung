@@ -57,6 +57,11 @@ test('Zweiter Rückläufer wird auch nach einem Rücklauf der alten App erkannt'
   const n = 'A-2026-1041', id = await auftrag(n, '7'), alt = i => db.query(`insert into xml_eingang (datei, richtung, monteur_nr, auftrag_nr, datei_datum, inhalt) values ('alt','import','7',$1,'2027-01-12',$2)`, [n, `<AA_NE ID="${i}">`]);
   await alt('0009'); assert.equal((await gib(M1, n, id)).status, 'offen'); await db.query('delete from montage_rueck where auftrag_nr=$1', [n]); await alt('0002'); assert.equal((await gib(M1, n, id)).status, 'pruefung');
 });
+test('Exporte vor dem Startdatum erscheinen nicht beim Monteur', async () => {
+  const n = 'A-2026-1043', liste = async () => (await als(M1, `select datei from montage_auftraege('7')`)).some?.(x => x.datei.includes(n)); await auftrag(n, '7'); assert.equal(await liste(), true);
+  await db.exec(`insert into konfig values ('absys', '{"ab_datum":"2027-06-01"}')`); assert.equal(await liste(), false);
+  await db.exec(`update konfig set wert = '{"ab_datum":"2020-01-01"}' where schluessel = 'absys'`); assert.equal(await liste(), true); await db.exec(`delete from konfig where schluessel = 'absys'`);
+});
 test('Wiedermontage bleibt gesperrt, auch wenn die App sie nicht meldet', async () => {
   const n = 'A-2026-1042', id = await auftrag(n, '7'), g = { art: 'bestand', id: '0001-400-000004711', typ: '400', status: '1', wieder: true, ausbau: '15.01.2027', stand: '190', grund: 'x', datum: '15.01.2027 09:00', fotos: [], zt: { nr: '000004711', einbau: '15.01.2027', name: 'x', fotos: [] } };
   const xml = K.erzeugeRuecklauf(DEMO_AUFTRAG.replace('A-2026-9001', n), { ne: { '0001': { datum: '15.01.2027 09:00', stat: 1, geraete: [g] } } }, { mitaNr: '7', jetzt: new Date(2027, 0, 15, 10, 0, 0), datei: `ZTA-${n}.XML` }).xml;

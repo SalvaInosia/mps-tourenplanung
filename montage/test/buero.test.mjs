@@ -32,6 +32,6 @@ test('Büro prüft, gibt zurück und gibt frei', async t => {
   await p.waitForFunction(() => [...document.querySelectorAll('.foto img')].length === 5 && [...document.querySelectorAll('.foto img')].every(i => i.naturalWidth)); if (bild) await p.screenshot({ path: bild + '/buero.png' });
   await tipp('[data-w=zurueck]'); await p.getByText('Bitte eine Notiz').waitFor(); assert.equal(ent.length, 0); await p.locator('#notiz').fill('Stand prüfen'); await tipp('[data-w=zurueck]'); await p.getByText('bekommt den Auftrag zurück').waitFor(); assert.deepEqual(ent[0], { p_id: 1, p_was: 'zurueck', p_notiz: 'Stand prüfen' });
   await tipp('[data-id="2"]'); await p.getByText('Enthält eine Wiedermontage').waitFor(); await tipp('[data-w=frei]'); await p.getByText('noch gesperrt').waitFor(); await p.locator('#notiz').fill('A gesetzt'); await tipp('[data-w=manuell]'); await p.getByText('Nichts zu prüfen').waitFor();
-  await tipp('[data-k=problem]'); await p.getByText('noch nicht eingelesen').waitFor(); assert.equal(await p.locator('.karte').count(), 1); if (bild) await p.screenshot({ path: bild + '/buero-problem.png' });
+  await tipp('[data-k=problem]'); await p.getByText('noch nicht bestätigt').waitFor(); assert.equal(await p.locator('.karte').count(), 1); if (bild) await p.screenshot({ path: bild + '/buero-problem.png' });
   await p.setViewportSize({ width: 390, height: 800 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.deepEqual(fehler, []);
 });

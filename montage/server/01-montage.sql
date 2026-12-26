@@ -96,6 +96,8 @@ begin
     select m.teil, m.rest, m.status from montage_rueck m
     where m.auftrag_nr = e.auftrag_nr and (m.auftrag_id = e.id or m.erstellt_am >= e.am) order by m.erstellt_am desc, m.id desc limit 1) r on true
   where e.monteur_nr = p_monteur
+    -- Exporte vor dem Startdatum der AbSys-Anbindung sind Altbestand
+    and (r.teil is not null or e.am >= coalesce((select nullif(k.wert::jsonb ->> 'ab_datum', '')::timestamptz from konfig k where k.schluessel = 'absys'), '-infinity'))
     and (case when r.teil is not null then (r.status = 'zurueck' and not r.teil) or r.teil and r.rest is not null and r.rest like '%<AA\_NE %'
          else not exists (select 1 from xml_eingang i where i.richtung = 'import' and i.auftrag_nr = e.auftrag_nr and coalesce(i.datei_datum, i.eingang_am) >= e.am) end)
   order by e.am;

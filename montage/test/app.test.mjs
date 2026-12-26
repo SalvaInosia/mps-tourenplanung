@@ -92,9 +92,19 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); };
   await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('[data-t=einst]'); await f('monteurNr').fill('99'); await tipp('[data-t=zurueck]');
   // Beispielauftrag ohne Geräte als Neuaufnahme
-  const xml = DEMO_AUFTRAG.replace(/<AA_METER ID[\s\S]*?<\/AA_METER>\n?/g, '').replace('<TYP>2<', '<TYP>9<').replaceAll('A-2026-9001', 'A-2026-9002');
+  const xml = DEMO_AUFTRAG.replace(/<AA_METER ID[\s\S]*?<\/AA_METER>\n?/g, '').replace('<TYP>2<', '<TYP>9<').replaceAll('A-2026-9001', 'A-2026-9002').replace(/(<NU_NAME>)[^<]*/, '$1').replace(/(<LAGE>)[^<]*/, '$1');
   await p.locator('input[type=file][accept*=xml]').first().setInputFiles({ name: 'ZTN-A-2026-9002.XML', mimeType: 'text/xml', buffer: Buffer.from(xml) });
   await p.locator('.karte', { hasText: 'A-2026-9002' }).click(); await tipp('[data-ne="0001"]');
+  // Zuerst Nutzer und Lage: ohne beides geht es nicht zu den Geräten
+  await f('name').waitFor(); assert.equal(await p.locator('[data-t=dazu]').count(), 0); assert.equal(await p.locator('[data-t=neFertig]').count(), 0);
+  if (process.env.BILDER) await p.screenshot({ path: process.env.BILDER + '/neu-1.png' });
+  await tipp('[data-t=nutzerFertig]'); await p.getByText('Bitte noch ausfüllen: Name und Lage.').waitFor(); await tipp('[data-t=nutzerName][data-n=Leerstand]'); assert.equal(await f('name').inputValue(), 'Leerstand');
+  await tipp('[data-t=nutzerFertig]'); await p.getByText('Bitte noch ausfüllen: Lage.').waitFor(); await f('name').fill('Frau Neu'); await f('lage').fill('EG LI'); await tipp('[data-t=nutzerFertig]'); await p.getByText('Frau Neu').first().waitFor(); assert.equal(await f('name').count(), 0);
+  if (process.env.BILDER) await p.screenshot({ path: process.env.BILDER + '/neu-2.png' });
+  // Ohne Geräte wird nachgefragt
+  await tipp('[data-t=neFertig]'); await p.getByText('Keine Geräte erfasst', { exact: true }).waitFor(); await tipp('#blatt [data-t=blattZu]');
+  // Vorhandener Wärmezähler bleibt: Heizung/Warmwasser und Bauart sind Pflicht
+  await tipp('[data-t=dazu][data-art=alt]'); await f('typ').selectOption('200'); await p.locator('[data-f=status][value="4"]').check(); await tipp('[data-t=geraetFertig]'); assert.match(await p.locator('#pruef').innerText(), /Heizung oder Warmwasser/); await p.locator('[data-f=hzww][value="1"]').check(); await p.locator('[data-f=bauart][value="1"]').check(); assert.doesNotMatch(await p.locator('#pruef').innerText(), /Heizung oder Warmwasser|Kompakt/); await tipp('[data-t=verwerfen]'); await tipp('[data-t=ja]');
   // Kaltwasserzähler: nur Einbau, kein Ausbau
   await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('400'); assert.equal(await f('ausbau').count(), 0); assert.equal(await f('stand').count(), 1); assert.equal(await p.getByText('Ausbau', { exact: true }).count(), 0);
   await p.evaluate(() => MPS_TEST.scan('0780945171')); await tipp('.waehle'); await p.locator('.kz').first().click(); await f('stand').fill('0,125'); await f('raum').selectOption({ index: 1 }); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('78094517').first().waitFor();
@@ -105,6 +115,6 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   await tipp('[data-t=geraetFertig]'); await p.getByText('8802').first().waitFor({ timeout: 3000 }); assert.equal(await p.locator('#pruef').count(), 0, await p.locator('#pruef').innerText().catch(() => ''));
   await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); await p.locator('[data-t=senden]').waitFor(); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
   const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
-  assert.match(r.datei, /^ZTN-A-2026-9002_/); assert.equal(r.xml.match(/<AA_NEW_METER ID=/g).length, 2); assert.doesNotMatch(r.xml, /<AA_METER ID=|AUSBAU>\d|AA_ZT_METER ID=/); assert.match(r.xml, /<EINBAU_STD>0\.125</); assert.match(r.xml, /<HKM_ART>GR</); assert.ok(!r.pruefung.some(x => x.art === 'bestand'), JSON.stringify(r.pruefung));
+  assert.match(r.datei, /^ZTN-A-2026-9002_/); assert.match(r.xml, /<NU_NAME>Frau Neu</); assert.match(r.xml, /<LAGE>EG LI</); assert.equal(r.xml.match(/<AA_NEW_METER ID=/g).length, 2); assert.doesNotMatch(r.xml, /<AA_METER ID=|AUSBAU>\d|AA_ZT_METER ID=/); assert.match(r.xml, /<EINBAU_STD>0\.125</); assert.match(r.xml, /<HKM_ART>GR</); assert.ok(!r.pruefung.some(x => x.art === 'bestand'), JSON.stringify(r.pruefung));
   assert.deepEqual(fehler, []);
 });

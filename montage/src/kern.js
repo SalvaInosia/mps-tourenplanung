@@ -390,6 +390,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
   if (!einbauNeu) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
     if (g.art === 'alt' && nrLeer(g.nr)) f.push('Gerätenummer des alten Geräts fehlt.');
+    if (g.art === 'alt' && s === 4 && typ === '200') { if (!+(g.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(g.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     if (g.art === 'alt' && auftrag.ne.find(n => n.id === nr)?.geraete.some(x => x.TYP === typ && x.NR === g.nr)) f.push('Gerät ' + kurzNr(g.nr) + ' steht schon im Auftrag. Bitte dort bearbeiten.');
     // Testimport 25.12.2026: Bei STATUS 3 bleibt das alte Gerät in AbSys aktiv, die Einheit hätte dann beide
     if (s === 3) f.push('Ein vorhandenes Gerät muss beendet werden. Bitte Ausbau oder „Nicht mehr vorhanden“ wählen; zusätzliche Geräte als „Neues Gerät ohne Vorgänger“ aufnehmen.');
@@ -457,6 +458,9 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
 }
 
 // Gerätebestand je Art vorher und nachher. Bei Neuaufnahme und Ersteinbau Rauchmelder ist Zuwachs der Auftrag und kein Befund.
+// Name und Lage gehören zu jeder Nutzeinheit; 2000 (Allgemein) und 3000 (Fremd/Reserve) haben keinen Nutzer
+export const nutzerFehlt = (nr, w) => /^[23]\d{3}$/.test(nr) ? [] : [...((w.name || '').trim() ? [] : ['Name']), ...((w.lage || '').trim() ? [] : ['Lage'])];
+
 export function pruefeNe(auftrag, erf, nr) {
   const n = auftrag.ne.find(x => x.id === nr), l = erf.ne?.[nr]?.geraete || [], vor = {}, nach = {}, b = [], f = [], typVon = g => String(g.art === 'rwm' ? '1500' : g.typ || n?.geraete.find(x => x.id === g.id)?.TYP);
   const plus = (o, t, x) => { o[t] = (o[t] || 0) + x; };
