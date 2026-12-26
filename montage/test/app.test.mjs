@@ -1,5 +1,6 @@
 // Bedient die gebaute App wie ein Monteur auf dem Handy. Vorher: npm run build
 import test from 'node:test'; import assert from 'node:assert/strict'; import http from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { createRequire } from 'node:module';
+import { DEMO_AUFTRAG } from '../src/demo.js';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const D = new URL('../dist/', import.meta.url).pathname, TYP = { html: 'text/html', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', png: 'image/png' };
 const bild = process.env.BILDER;
@@ -81,5 +82,29 @@ test('Anmelden, Auftrag laden, Funkloch, später automatisch senden', async t =>
   await p.waitForTimeout(1100); const erste = abgabe.p_datei; stand = [{ datei: erste, status: 'zurueck', notiz: 'Stand bitte prüfen' }]; await p.reload(); await p.getByText('Vom Büro zurück', { exact: true }).click(); await p.getByText('Stand bitte prüfen').waitFor(); assert.equal(await p.locator('[data-ne]').count(), 1);
   await tipp('[data-ne="0003"]'); await tipp('.ger'); assert.match(await f('stand').inputValue(), /^12500/); await f('stand').fill('12600'); await tipp('[data-t=geraetFertig]'); await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); await tipp('[data-t=senden]'); await p.getByText('wartet auf Freigabe im Büro').waitFor();
   assert.notEqual(abgabe.p_datei, erste); assert.equal(abgabe.p_teil, true); assert.match(abgabe.p_inhalt, /<AUSBAU_STD>12600\.000</); assert.doesNotMatch(abgabe.p_inhalt, /ID="000[12]"/);
+  assert.deepEqual(fehler, []);
+});
+test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
+  const srv = http.createServer((q, a) => { const f = D + (q.url.split('?')[0].slice(1) || 'index.html'); if (!existsSync(f)) { a.writeHead(404); return a.end(); } a.writeHead(200, { 'content-type': TYP[f.split('.').pop()] }); a.end(readFileSync(f)); }).listen(0);
+  const b = await chromium.launch(); t.after(async () => { await b.close(); srv.closeAllConnections(); srv.close(); });
+  const p = await (await b.newContext({ ...devices['Pixel 7'], locale: 'de-DE' })).newPage(), fehler = []; p.setDefaultTimeout(6000); p.on('pageerror', e => fehler.push(e.message));
+  const tipp = s => p.locator(s).first().click(), f = n => p.locator(`#app [data-f="${n}"]`), png = readFileSync(D + 'icon-512.png');
+  const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); };
+  await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('[data-t=einst]'); await f('monteurNr').fill('99'); await tipp('[data-t=zurueck]');
+  // Beispielauftrag ohne Geräte als Neuaufnahme
+  const xml = DEMO_AUFTRAG.replace(/<AA_METER ID[\s\S]*?<\/AA_METER>\n?/g, '').replace('<TYP>2<', '<TYP>9<').replaceAll('A-2026-9001', 'A-2026-9002');
+  await p.locator('input[type=file][accept*=xml]').first().setInputFiles({ name: 'ZTN-A-2026-9002.XML', mimeType: 'text/xml', buffer: Buffer.from(xml) });
+  await p.locator('.karte', { hasText: 'A-2026-9002' }).click(); await tipp('[data-ne="0001"]');
+  // Kaltwasserzähler: nur Einbau, kein Ausbau
+  await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('400'); assert.equal(await f('ausbau').count(), 0); assert.equal(await f('stand').count(), 1); assert.equal(await p.getByText('Ausbau', { exact: true }).count(), 0);
+  await p.evaluate(() => MPS_TEST.scan('0780945171')); await tipp('.waehle'); await p.locator('.kz').first().click(); await f('stand').fill('0,125'); await f('raum').selectOption({ index: 1 }); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('78094517').first().waitFor();
+  // Heizkostenverteiler: Aufmaß Pflicht, kein Stichtagswert
+  await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('100'); assert.equal(await f('stichWert').count(), 0); await f('nr').fill('8802'); await f('tippGrund').selectOption({ index: 1 }); await tipp('.waehle'); await p.locator('.kz').first().click(); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos');
+  await tipp('[data-t=geraetFertig]'); assert.match(await p.locator('#pruef').innerText(), /Aufmaß fehlt/);
+  await f('hk.grp').selectOption('5'); await p.locator('span:text-is("Anzahl Glieder")').waitFor(); await f('hk.art').fill('GR'); await f('hk.lang').fill('10'); await f('hk.hoch').fill('600'); await f('hk.tief').fill('110'); await f('hk.gw').selectOption('50'); await f('hk.h').fill('500').catch(() => {}); await mach('hk.fotos');
+  await tipp('[data-t=geraetFertig]'); await p.getByText('8802').first().waitFor({ timeout: 3000 }); assert.equal(await p.locator('#pruef').count(), 0, await p.locator('#pruef').innerText().catch(() => ''));
+  await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); await p.locator('[data-t=senden]').waitFor(); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
+  const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
+  assert.match(r.datei, /^ZTN-A-2026-9002_/); assert.equal(r.xml.match(/<AA_NEW_METER ID=/g).length, 2); assert.doesNotMatch(r.xml, /<AA_METER ID=|AUSBAU>\d|AA_ZT_METER ID=/); assert.match(r.xml, /<EINBAU_STD>0\.125</); assert.match(r.xml, /<HKM_ART>GR</); assert.ok(!r.pruefung.some(x => x.art === 'bestand'), JSON.stringify(r.pruefung));
   assert.deepEqual(fehler, []);
 });

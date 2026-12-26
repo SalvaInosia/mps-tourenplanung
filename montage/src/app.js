@@ -165,7 +165,7 @@ function hkTeil(g, offen) {
 }
 function seiteGeraet() {
   const g = ger(), o = origin(), rwm = istRwm(g, o), s = +g.status, typ = o?.TYP || g.typ, a = auftrag();
-  const aus = (s === 1 || s === 2) && !g.fort && !g.leer, platz = K.istPlatzhalter(o?.NR), ein = s === 1 || s === 3, neuNur = g.art === 'neu' || g.art === 'rwm';
+  const neuNur = g.art === 'neu' || g.art === 'rwm', aus = !neuNur && (s === 1 || s === 2) && !g.fort && !g.leer, platz = K.istPlatzhalter(o?.NR), ein = s === 1 || s === 3;
   const titel = o ? (K.stypVon(typ) || o.STYP) + ' ' + nrText(o.NR) : { alt: 'Altes Gerät', neu: 'Neues Gerät', rwm: 'Rauchmelder' }[g.art];
   const p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g), zeige = hier().geprueft || g.ok;
   const bits = o ? +(o.AUFGABEB || 0) : 0, zko = lese(a).kopf.TYP === '12';
