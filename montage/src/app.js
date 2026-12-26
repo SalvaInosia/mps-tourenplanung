@@ -7,7 +7,7 @@ import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
-const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {} };
+const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {}, artOffen: [], geraet: '' };
 const $ = (q, w = document) => w.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -21,17 +21,75 @@ let hinweisUhr;
 function melde(t, art = '') { const h = $('#hinweis'); h.textContent = t; h.className = 'da ' + art; clearTimeout(hinweisUhr); hinweisUhr = setTimeout(() => { h.className = ''; }, art === 'schlecht' ? 7000 : 3000); }
 const warten = {};
 function merke(a, sofort) {
-  a.geaendert = Date.now(); clearTimeout(warten[a.id]);
+  a.geaendert = Date.now(); clearTimeout(warten[a.id]); planeSicherung(a, sofort ? 1500 : 12000);
   const los = () => { delete warten[a.id]; offen.delete(a.id); return DB.speichereAuftrag(a).catch(e => melde('Speichern auf dem Gerät ist fehlgeschlagen: ' + (e?.message || e), 'schlecht')); };
   if (sofort) return los();
   warten[a.id] = setTimeout(los, 250); offen.set(a.id, los);
 }
 const offen = new Map();
 const alleSichern = () => { for (const [id, los] of offen) if (warten[id]) { clearTimeout(warten[id]); los(); } offen.clear(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) alleSichern(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { alleSichern(); sichereAlle(); } });
 addEventListener('pagehide', alleSichern);
 
+// ───────────────────────── Laufende Sicherung ─────────────────────────
+// Eingaben und Fotos gehen während der Arbeit in die Cloud. a.sich = { v: Version, am, h/x: Prüfsumme von Eingaben/Auftrag, hoch: Fotos }
+const pruefsumme = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (b >>> 0).toString(36) + (a >>> 0).toString(36) + t.length.toString(36); };
+const fotosIn = erf => [...new Set([...JSON.stringify(erf).matchAll(/"f":"([^"]+\.jpg)"/g)].map(m => m[1]))];
+const kannSichern = a => !a.demo && !a.rueck && !a.konflikt && !!a.serverId && !!Z.ich && !!Z.einst.monteurNr && S.verbunden();
+const sichSumme = a => pruefsumme(JSON.stringify(a.erf) + !!a.teilFix);
+const gesichert = a => a.sich?.h === sichSumme(a) && a.sich.x === pruefsumme(a.xml);
+const sichUhr = {}, speichereStill = a => Z.auftraege.includes(a) ? DB.speichereAuftrag(a).catch(() => {}) : null;
+let sichKette = Promise.resolve();
+function planeSicherung(a, ms) { if (!kannSichern(a)) return; clearTimeout(sichUhr[a.id]); sichUhr[a.id] = setTimeout(() => { sichKette = sichKette.then(() => sichere(a)).catch(() => {}); }, ms); }
+const sichereAlle = () => { if (navigator.onLine) for (const a of Z.auftraege) if (kannSichern(a) && (a.sich || angefangen(a)) && !gesichert(a)) planeSicherung(a, 0); };
+async function sichere(a) {
+  // Solange ein Teil auf Versand wartet, steht er nur in der bisherigen Sicherung. Sie darf dann nicht überschrieben werden.
+  if (!kannSichern(a) || !navigator.onLine || !Z.auftraege.includes(a) || !(a.sich || angefangen(a)) || gesichert(a) || Z.auftraege.some(x => x !== a && x.datei === a.datei && x.rueck?.status === 'wartet')) return;
+  const nr = Z.einst.monteurNr, erf = structuredClone(a.erf), h = sichSumme(a), xml = a.xml, x = pruefsumme(xml), hoch = new Set(a.sich?.hoch), da = [];
+  try {
+    const fotos = async () => { da.length = 0; for (const f of fotosIn(erf)) { if (!hoch.has(f)) { const b = await DB.foto(f); if (!b) continue; await S.fotoSichern(nr, f, b.blob); hoch.add(f); } da.push(f); } };
+    const los = mit => S.sichern({ nr, auftragId: a.serverId, datei: a.id, geraet: Z.geraet, basis: a.sich?.v, xml: mit ? xml : null, erf, fotos: da, teilFix: a.teilFix, zwang: a.zwang });
+    await fotos(); let mit = a.sich?.x !== x, r = await los(mit);
+    if (r?.xml_fehlt) r = await los(mit = true);
+    if (r?.fotos_fehlen) { r.fotos_fehlen.forEach(f => hoch.delete(f)); await fotos(); r = await los(mit); }
+    if (r?.konflikt) { a.konflikt = { v: r.version, am: r.am }; if (hier().a === a.id && hier().s === 'auftrag') neuMalen(); }
+    else if (r?.version) { a.sich = { v: r.version, am: r.am, h, x, hoch: [...da] }; delete a.zwang; delete a.sichFehler; }
+  } catch (e) { a.sichFehler = e.message; if (e.message === S.ABGEMELDET) Z.ich = null; }
+  await speichereStill(a); const t = $('#sich'); if (t && hier().a === a.id) t.innerHTML = sichText(a);
+}
+const uhrzeit = t => new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+function sichText(a) {
+  if (a.demo || a.rueck || a.konflikt || !angefangen(a) && !a.sich) return '';
+  if (!Z.ich) return S.verbunden() ? 'Nicht angemeldet, deine Eingaben liegen nur auf diesem Handy.' : '';
+  if (!a.serverId) return 'Von Hand geladener Auftrag, die Eingaben liegen nur auf diesem Handy.';
+  return gesichert(a) ? 'In der Cloud gesichert, ' + esc(uhrzeit(a.sich.am)) : (a.sich ? 'Letzte Sicherung ' + esc(uhrzeit(a.sich.am)) + '. ' : 'Noch nicht gesichert. ') + (navigator.onLine && !a.sichFehler ? 'Neue Eingaben werden gleich gesichert.' : 'Wird nachgeholt, sobald Netz da ist.');
+}
+async function uebernimmSicherung(a, datei) {
+  const x = await S.sicherungHolen(Z.einst.monteurNr, datei); if (!x) return false;
+  const neu = !a; if (neu) a = { id: datei, datei: K.leseAuftrag(x.xml, datei).datei, serverId: x.auftrag_id, demo: false };
+  Object.assign(a, { xml: x.xml, erf: { ...K.leer(), ...x.erf }, fotosOffen: true }); if (x.teilfix) a.teilFix = true; delete a.konflikt; delete a.zwang; delete a.sichFehler;
+  a.sich = { v: x.version, am: x.am, h: sichSumme(a), x: pruefsumme(a.xml), hoch: fotosIn(a.erf) }; if (neu) Z.auftraege.push(a);
+  await DB.speichereAuftrag(a); return a;
+}
+// Fotos aus der Sicherung auf dieses Handy holen, Ergebnis = Zahl der noch fehlenden
+async function fotosHolen(a) {
+  let fehlt = 0; for (const f of fotosIn(a.erf)) if (!await DB.foto(f)) { try { await DB.speichereFoto({ f, auftrag: a.id, blob: await S.fotoLaden(Z.einst.monteurNr, f) }); } catch { fehlt++; } }
+  if (!fehlt) { delete a.fotosOffen; await speichereStill(a); } return fehlt;
+}
+async function sicherungAbgleich() {
+  let n = 0;
+  for (const m of await S.sicherungen(Z.einst.monteurNr) || []) {
+    const a = Z.auftraege.find(x => x.id === m.datei);
+    if (a ? a.rueck || a.zwang || m.geraet === Z.geraet && (a.sich || angefangen(a)) || (a.sich?.v || 0) >= m.version || Z.auftraege.some(x => x !== a && x.datei === a.datei && x.rueck?.status === 'wartet') : !m.teilfix) continue;
+    if (a && (angefangen(a) || hier().a === a.id && hier().s !== 'auftrag')) { a.konflikt = { v: m.version, am: m.am }; await speichereStill(a); } else if (await uebernimmSicherung(a, m.datei)) n++;
+  }
+  for (const a of Z.auftraege) if (a.fotosOffen && !a.rueck) fotosHolen(a).then(() => { if (hier().a === a.id && hier().s === 'auftrag') neuMalen(); }).catch(() => {});
+  return n;
+}
+setInterval(() => { sichereAlle(); if (Z.artOffen.length) planeArtikel(0); }, 60000);
+
 // ───────────────────────── Navigation ─────────────────────────
+history.scrollRestoration = 'manual';
 const hinweisWeg = () => { $('#hinweis').className = ''; };
 function gehe(s) { hinweisWeg(); Z.weg.push(s); history.pushState({ n: Z.weg.length }, ''); male(); scrollTo(0, 0); }
 const zurueck = () => Z.weg.length > 1 ? history.back() : male();
@@ -67,7 +125,7 @@ const jetztDatum = () => K.datum(new Date());
 
 // ───────────────────────── Bausteine ─────────────────────────
 const kopf = (t, u = '', rechts = '') => `<header><button class="zur" data-t="zurueck" aria-label="Zurück">‹</button><div class="kt"><h1>${esc(t)}</h1>${u ? `<p>${esc(u)}</p>` : ''}</div>${rechts}</header>`;
-const feld = (n, l, v = '', o = {}) => `<label class="f ${o.k || ''}"><span>${esc(l)}</span>${o.mehr ? `<textarea data-f="${n}" rows="2">${esc(v)}</textarea>` : `<input data-f="${n}" value="${esc(v)}" type="${o.typ || 'text'}" ${o.nur ? 'readonly' : ''} ${o.modus ? `inputmode="${o.modus}"` : ''} ${o.max ? `maxlength="${o.max}"` : ''} autocomplete="off" autocapitalize="${o.gross || 'off'}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.info ? `<small>${esc(o.info)}</small>` : ''}</label>`;
+const feld = (n, l, v = '', o = {}) => `<label class="f ${o.k || ''}"><span>${esc(l)}</span>${o.mehr ? `<textarea data-f="${n}" rows="2">${esc(v)}</textarea>` : `<input data-f="${n}" value="${esc(v)}" type="${o.typ || 'text'}" ${o.nur ? 'readonly' : ''} ${o.modus ? `inputmode="${o.modus}"` : ''} ${o.max ? `maxlength="${o.max}"` : ''} enterkeyhint="next" autocomplete="off" autocapitalize="${o.gross || 'off'}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.info ? `<small>${esc(o.info)}</small>` : ''}</label>`;
 const auswahl = (n, l, v, opt, o = {}) => { const liste = opt.map(x => Array.isArray(x) ? x : [x, x]); if (v && !liste.some(x => x[0] === v)) liste.push([v, v]); return `<label class="f ${o.k || ''}"><span>${esc(l)}</span><select data-f="${n}">${o.leer === false ? '' : `<option value="">${esc(o.leer || 'Bitte wählen')}</option>`}${liste.map(([w, t]) => `<option value="${esc(w)}" ${w === String(v ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${o.info ? `<small>${esc(o.info)}</small>` : ''}</label>`; };
 const wahl = (n, l, v, opt) => `<fieldset class="wahl"><legend>${esc(l)}</legend>${opt.map(([w, t]) => `<label><input type="radio" name="${n}" data-f="${n}" value="${w}" ${String(v ?? '') === String(w) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</fieldset>`;
 const marke = (t, art) => `<span class="marke ${art}">${esc(t)}</span>`;
@@ -110,6 +168,7 @@ function seiteAuftrag() {
   const zeile = (n, v) => v ? `<dt>${esc(n)}</dt><dd>${v}</dd>` : '';
   const ne = neListe(a).filter(n => !q || (n.id + ' ' + neWert(a, n).name + ' ' + neWert(a, n).lage + ' ' + n.geraete.map(g => K.kurzNr(g.NR)).join(' ')).toLowerCase().includes(q));
   return kopf(l.AL_STREET || d.kopf.NR, d.typ.name + ' · ' + d.kopf.NR) + `<main>${a.rueck ? rueckInfo(a) : a.vomBuero ? `<div class="tipp schlecht"><b>Vom Büro zurückgegeben:</b> ${esc(a.vomBuero)}</div>` : ''}
+  ${a.konflikt && !a.rueck ? `<div class="tipp warn"><b>Auf einem anderen Handy wurde weitergearbeitet</b> (${esc(uhrzeit(a.konflikt.am))}). Welcher Stand soll gelten? Der andere wird ersetzt.<div class="reihe"><button class="b sm" data-t="standAnderes">Stand vom anderen Handy</button><button class="b zweit sm" data-t="standHier">Stand auf diesem Handy</button></div></div>` : ''}<p id="sich" class="mut">${sichText(a)}</p>
   <details class="block" ${angefangen(a) ? '' : 'open'}><summary>Auftragsdaten</summary><dl>${zeile('Adresse', adr && `<a href="https://maps.google.com/?q=${encodeURIComponent(adr)}" target="_blank" rel="noopener">${esc(adr)}</a>`)}${zeile('Termin', esc(terminText(d)))}${zeile('Auftrag', esc(d.kopf.DESC))}${zeile('Arbeiten', esc(d.kopf.ARBEIT))}${zeile('Hinweis', esc(l.AL_REMARK_AUFTR))}${zeile('Hausmeister', [esc(l.AL_HM_NAME), tel(l.AL_HM_TELE)].filter(Boolean).join(', '))}${zeile('Verwaltung', [esc(d.hv.HV_NAME), tel(d.hv.HV_TELEFON)].filter(Boolean).join(', '))}${zeile('Bearbeiter', [esc(d.kopf.SB_NAME), tel(d.kopf.SB_TELE)].filter(Boolean).join(', '))}</dl>
   ${d.material.length ? `<h3>Material</h3><ul class="mat">${d.material.map(m => `<li><b>${esc(m.ZA_ANZ)} ×</b> ${esc(m.ZE_HERSTZ || m.ZA_DESC)}</li>`).join('')}</ul>` : ''}</details>
   ${a.rueck || lese(a).typ.rwm ? '' : artKarte(a)}
@@ -119,13 +178,35 @@ function seiteAuftrag() {
   ${a.rueck ? '' : `<button class="b zweit" data-t="neNeu">Nutzeinheit hinzufügen</button>${feld('memo', 'Bemerkung zum Auftrag', a.erf.memo, { mehr: 1 })}`}</main>${a.rueck ? '' : `<footer><button class="b" data-t="abschluss">Auftrag abschließen</button></footer>`}`;
 }
 // ───────────────────────── Artikel der Liegenschaft: Vorauswahl und Schnellerfassung ─────────────────────────
-// Gemerkt je Liegenschaft auf diesem Gerät, gilt also auch für den Rest-Auftrag und spätere Aufträge
+// Gemerkt je Liegenschaft, gemeinsam für alle Monteure und das Büro; ohne Netz auf dem Gerät, der Abgleich folgt später
 const anlageNr = a => lese(a).anlage.AL_ANLAGE_NR || lese(a).kopf.ANLAGE_NR || a.id;
 const artMerk = a => Z.artikel[anlageNr(a)] || {};
-const artFach = (a, typ, w) => { const t = (Z.artikel[anlageNr(a)] ||= {})[typ] ||= {}; return t[w] ||= { l: [], fest: '' }; };
-const artSichern = () => DB.setzeWert('artikel', Z.artikel);
 const artikel = (a, typ, w) => K.artikelListe(lese(a), Z.stamm?.geraete, artMerk(a), typ, w);
-function artLerne(a, typ, w, z) { if (!z?.key || !K.istFreieArt(typ)) return; const f = artFach(a, typ, w); if (!f.l.includes(z.key)) f.l.push(z.key); if (z.abwGrund?.trim()) (f.grund ||= {})[z.key] = z.abwGrund.trim(); artSichern(); }
+// Jede Änderung gilt sofort auf dem Gerät und geht als Schritt { a, t, w, k, was, g, bez } an die Datenbank
+function artAnwenden(o) {
+  const t = (Z.artikel[o.a] ||= {})[o.t] ||= {}, f = t[o.w] ||= { l: [], fest: '' };
+  if (o.was === 'weg') { f.l = f.l.filter(x => x !== o.k); if (f.fest === o.k) f.fest = ''; return; }
+  if (o.k && !f.l.includes(o.k)) f.l.push(o.k);
+  if (o.g) (f.grund ||= {})[o.k] = o.g; if (o.was === 'fest') f.fest = o.k;
+}
+function artAendern(a, t, w, k, was, g) {
+  const o = { a: anlageNr(a), t: String(t), w, k, was, g: g || '', bez: [lese(a).anlage.AL_STREET, lese(a).anlage.AL_ORT].filter(Boolean).join(', ') };
+  artAnwenden(o); if (!a.demo && o.a !== a.id) { Z.artOffen.push(o); planeArtikel(1500); } artSichern();
+}
+const artSichern = () => Promise.all([DB.setzeWert('artikel', Z.artikel), DB.setzeWert('artOffen', Z.artOffen)]);
+let artUhr, artLaeuft = false;
+function planeArtikel(ms) { clearTimeout(artUhr); artUhr = setTimeout(() => artAbgleich().catch(() => {}), ms); }
+async function artAbgleich() {
+  if (artLaeuft || !Z.ich || !navigator.onLine || !S.verbunden()) return; artLaeuft = true;
+  try {
+    const ops = Z.artOffen.slice(0, 1000), anl = [...new Set([...Z.auftraege.filter(a => !a.demo && anlageNr(a) !== a.id).map(anlageNr), ...ops.map(o => o.a)])]; if (!anl.length) return;
+    const l = await S.artikelAbgleich(ops, anl); if (!Array.isArray(l)) return;
+    Z.artOffen = Z.artOffen.slice(ops.length); for (const x of anl) Z.artikel[x] = {};
+    for (const x of l) { artAnwenden({ a: x.a, t: x.t, w: x.w, k: x.k, was: x.f ? 'fest' : 'dazu', g: x.g }); (Z.artikel[x.a][x.t][x.w].von ||= {})[x.k] = x.von + ', ' + uhrzeit(x.am).split(',')[0]; }
+    Z.artOffen.forEach(artAnwenden); await artSichern(); if (['auftrag', 'artikel'].includes(hier().s) && !$('#app :focus')) neuMalen();
+  } finally { artLaeuft = false; }
+}
+function artLerne(a, typ, w, z) { if (!z?.key || !K.istFreieArt(typ)) return; const f = artMerk(a)[typ]?.[w], g = z.abwGrund?.trim() || ''; if (!f?.l.includes(z.key) || g && f.grund?.[z.key] !== g) artAendern(a, typ, w, z.key, 'dazu', g); }
 const artGrund = (typ, w, key) => artMerk(auftrag())[typ]?.[w]?.grund?.[key] || '';
 const ARTEN = ['100', '200', '300', '400'];
 const artTypen = a => [...new Set([...ARTEN, ...neListe(a).flatMap(n => n.geraete.map(g => g.TYP)), ...lese(a).material.map(m => m.TYP), ...Object.keys(artMerk(a))])].filter(t => K.istFreieArt(t) && (ARTEN.includes(t) || artikel(a, t, 'ein').length || artikel(a, t, 'aus').length));
@@ -136,8 +217,8 @@ function artKarte(a) {
 }
 function seiteArtikel() {
   const a = auftrag();
-  const teil = (typ, w) => `<h3>${w === 'ein' ? 'Einbau' : 'Ausbau fremder Geräte'}</h3>${artikel(a, typ, w).map(x => `<div class="art"><button data-t="artStd" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}" class="${x.std ? 'an' : ''}" aria-pressed="${x.std}"><b>${esc(x.g.n)}</b><small>${esc([x.std ? 'Vorausgewählt' : 'Zur Auswahl', x.auftrag && 'aus dem Auftrag'].filter(Boolean).join(' · '))}</small></button>${x.gemerkt && !x.auftrag ? `<button class="link" data-t="artWeg" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">Entfernen</button>` : ''}</div>`).join('')}<button class="b zweit sm" data-t="artNeu" data-typ="${typ}" data-w="${w}">Artikel hinzufügen</button>`;
-  return kopf('Artikel der Liegenschaft', lese(a).anlage.AL_STREET || '') + `<main><div class="tipp">Der vorausgewählte Artikel ist bei jedem neuen Gerät schon eingetragen. Antippen schaltet die Vorauswahl um. Artikel, die du beim Montieren verwendest, kommen von selbst dazu.</div>${artTypen(a).map(t => `<section class="block"><h2>${esc(artName(t))}</h2>${teil(t, 'ein')}${teil(t, 'aus')}</section>`).join('')}</main>`;
+  const teil = (typ, w) => `<h3>${w === 'ein' ? 'Einbau' : 'Ausbau fremder Geräte'}</h3>${artikel(a, typ, w).map(x => `<div class="art"><button data-t="artStd" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}" class="${x.std ? 'an' : ''}" aria-pressed="${x.std}"><b>${esc(x.g.n)}</b><small>${esc([x.std ? 'Vorausgewählt' : 'Zur Auswahl', x.auftrag && 'aus dem Auftrag', artMerk(a)[typ]?.[w]?.von?.[x.g.key]].filter(Boolean).join(' · '))}</small></button>${x.gemerkt && !x.auftrag ? `<button class="link" data-t="artWeg" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">Entfernen</button>` : ''}</div>`).join('')}<button class="b zweit sm" data-t="artNeu" data-typ="${typ}" data-w="${w}">Artikel hinzufügen</button>`;
+  return kopf('Artikel der Liegenschaft', lese(a).anlage.AL_STREET || '') + `<main><div class="tipp">Der vorausgewählte Artikel ist bei jedem neuen Gerät schon eingetragen. Antippen schaltet die Vorauswahl um. Artikel, die beim Montieren verwendet werden, kommen von selbst dazu. Die Auswahl gilt für alle Monteure dieser Liegenschaft.</div>${artTypen(a).map(t => `<section class="block"><h2>${esc(artName(t))}</h2>${teil(t, 'ein')}${teil(t, 'aus')}</section>`).join('')}</main>`;
 }
 // ───────────────────────── Gateway (hängt am Auftrag, nicht an einer Nutzeinheit) ─────────────────────────
 const gtwZahl = a => (a.erf.gtw || []).length;
@@ -175,7 +256,7 @@ function nutzerTeil(w, st, zu) {
 }
 function seiteNe() {
   const a = auftrag(), nr = hier().ne, n = neListe(a).find(x => x.id === nr), w = neWert(a, n), e = a.erf.ne[nr] || { geraete: [] }, rwm = lese(a).typ.rwm, zu = !!a.rueck, aufnahme = lese(a).kopf.TYP === '9', nutzer = nutzerStand(a, n), gesperrt = nutzer.offen && !e.geraete.length;
-  const alt = n.geraete.map(g => { const x = eintrag(a, nr, g); return `<button class="karte ger" data-t="geraet" data-id="${esc(g.id)}"><div class="z1"><b>${esc(K.stypVon(g.TYP) || g.STYP)} ${esc(nrText(g.NR))}</b>${vorErledigt(g) && !x ? marke('Bereits erledigt', 'gut') : geraetMarke(x)}</div><p>${esc([raumName(x?.raum ?? g.RAUM), g.ZI].filter(Boolean).join(' '))}${g.DESCM || g.DESC ? ' · ' + esc(g.DESCM || g.DESC) : ''}</p>${x?.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(x.zt.nr))}</p>` : ''}${g.AUFGABEM ? `<p class="auf">${esc(g.AUFGABEM)}</p>` : ''}</button>`; }).join('');
+  const alt = K.laufweg(n.geraete).map(g => { const x = eintrag(a, nr, g); return `<button class="karte ger" data-t="geraet" data-id="${esc(g.id)}"><div class="z1"><b>${esc(K.stypVon(g.TYP) || g.STYP)} ${esc(nrText(g.NR))}</b>${vorErledigt(g) && !x ? marke('Bereits erledigt', 'gut') : geraetMarke(x)}</div><p>${esc([raumName(x?.raum ?? g.RAUM), g.ZI].filter(Boolean).join(' '))}${g.DESCM || g.DESC ? ' · ' + esc(g.DESCM || g.DESC) : ''}</p>${x?.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(x.zt.nr))}</p>` : ''}${g.AUFGABEM ? `<p class="auf">${esc(g.AUFGABEM)}</p>` : ''}</button>`; }).join('');
   const neu = e.geraete.filter(g => g.art !== 'bestand').map(g => `<button class="karte ger" data-t="geraetNeu" data-uid="${g.uid}"><div class="z1"><b>${esc(K.stypVon(g.typ))} ${esc(nrText(g.nr))}</b>${geraetMarke(g)}</div><p>${esc(g.art === 'alt' || g.vorhanden ? 'Vor Ort aufgenommen' : 'Neu eingebaut')} · ${esc(raumName(g.raum))}</p>${g.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(g.zt.nr))}</p>` : ''}</button>`).join('');
   const besuche = [0, 1, 2, 3, 4].map(i => e.tm?.[i]?.date ? e.tm[i] : n.tm[i]?.date ? n.tm[i] : null).filter(Boolean);
   return kopf('NE ' + nr + (w.lage ? ' · ' + w.lage : ''), w.name, neMarke(w.stat)) + `<main>
@@ -274,7 +355,9 @@ function seiteGeraet() {
   const p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g), zeige = hier().geprueft || g.ok;
   const bits = o ? +(o.AUFGABEB || 0) : 0, zko = lese(a).kopf.TYP === '12';
   const statusWahl = (o || g.art === 'alt') ? wahl('status', platz ? 'Was ist vor Ort?' : 'Was ist mit dem alten Gerät?', g.wieder ? 'W' : g.fort ? 'F' : g.leer ? 'N' : g.status, (platz ? ['N', 1, 2, 4, 'F', 5] : [1, ...(rwm ? [] : ['W']), 2, 'F', 4, 5]).filter(x => g.art !== 'alt' || x !== 'F').map(x => [x, x === 'F' ? (platz ? 'Kein Gerät vorhanden, keins eingebaut' : 'Nicht mehr vorhanden, kein neues Gerät') : x === 'N' ? 'Neues Gerät eingebaut, vorher keins da' : x === 'W' ? 'Altgerät wieder montiert' : rwm && x === 4 ? 'Nicht nötig, alles in Ordnung' : K.STATUS[x]])) : '';
-  return kopf(titel, 'NE ' + hier().ne) + `<main>
+  const lauf = o ? laufListe(a, hier().ne) : [], platzNr = lauf.findIndex(x => x.id === o?.id) + 1, mehr = platzNr && naechstes(a, hier().ne, o.id);
+  return kopf(titel, 'NE ' + hier().ne + (platzNr ? ` · Gerät ${platzNr} von ${lauf.length}` : ''), mehr ? '<button class="rund" data-t="ueberspringen">Überspringen</button>' : '') + `<main>
+  ${o || g.vorhanden ? '' : artLeiste(g, a)}
   ${o ? `<section class="block kompakt"><p>${esc(o.DESCM || o.DESC || (platz ? 'In AbSys ist hier noch keine Gerätenummer bekannt.' : ''))}</p><p class="mut">${esc(raumName(o.RAUM))}${o.ZI ? ' ' + esc(o.ZI) : ''}${o.EINBAU ? ' · eingebaut ' + esc(o.EINBAU) : ''}${o.EJAHR ? ' · Eichjahr ' + esc(o.EJAHR) : ''}</p>${o.ABL_STD ? `<p>Letzte Ablesung: <b>${esc(o.ABL_STD.replace('.', ','))}</b> ${esc(o.UNIT)} am ${esc(o.ABL_DATE)}</p>` : ''}${o.MODUL_NR ? `<p class="mut">Funkmodul ${esc(o.MODUL_NR)}</p>` : ''}${o.HINW ? `<p class="mut">Hinweis: ${esc(o.HINW)}</p>` : ''}</section>` : ''}
   ${o?.ersetzt ? `<div class="tipp warn"><b>In AbSys schon durch ${esc(K.kurzNr(o.ersetzt))} ersetzt, aber noch aktiv.</b> Hängt dieses Gerät nicht mehr, bitte „${platz ? 'Kein Gerät vorhanden, keins eingebaut' : 'Nicht mehr vorhanden, kein neues Gerät'}“ wählen.</div>` : ''}
   ${o?.AUFGABEM || bits ? `<div class="tipp warn"><b>Aufgabe:</b> ${esc([o.AUFGABEM, ...Object.entries(rwm ? K.ZKO_AUFGABEN_RWM : K.ZKO_AUFGABEN).filter(([i]) => bits >> i & 1).map(x => x[1])].filter(Boolean).join(', '))}</div>` : ''}
@@ -282,7 +365,7 @@ function seiteGeraet() {
   ${neuNur ? `<section class="block"><h2>${g.vorhanden ? 'Vorhandener Rauchmelder' : 'Einbau'}</h2>${neuTeil(g, g.typ, '', rwm)}</section>` : statusWahl}
   ${o && s && !g.leer && !g.fort && !g.wieder ? `<section class="block"><h2>Nummer am alten Gerät</h2>${platz ? '' : `<label class="haken"><input type="checkbox" data-f="nrFalsch" ${g.nrFalsch ? 'checked' : ''}> Vor Ort steht eine andere Nummer als ${esc(nrText(o.NR))}</label>`}${platz || g.nrFalsch ? feld('nrIst', 'Tatsächliche Gerätenummer', K.kurzNr(g.nrIst), { max: 12 }) : ''}</section>` : ''}
   ${g.fort ? `<section class="block"><h2>Nicht mehr vorhanden</h2><p class="mut">Das Gerät wird in AbSys als ausgebaut gemeldet. Ist es nur unzugänglich, bitte „Kein Tausch, nicht möglich“ wählen.</p><div class="paar">${feld('ausbau', 'Festgestellt am', K.datumIso(g.ausbau), { typ: 'date' })}</div>${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD)}${fotoFeld(g.fotos, 'fotos', 'Foto der Stelle', 2, rwm ? 'RWM' : '')}</section>` : ''}
-  ${aus ? `<section class="block"><h2>Ausbau</h2><div class="paar">${rwm ? '' : feld('stand', 'Ausbaustand', g.stand, { modus: 'decimal', k: 'gross' })}${feld('ausbau', 'Ausbaudatum', K.datumIso(g.ausbau), { typ: 'date' })}</div>${rwm ? '' : auswahl('ohneStand', 'Stand nicht feststellbar?', g.ohneStand, K.OHNE_STAND, { leer: 'Stand ist eingetragen' })}${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD)}${fotoFeld(g.fotos, 'fotos', 'Foto altes Gerät mit Stand', 2, rwm ? 'RWM' : '')}</section>` : ''}
+  ${aus ? `<section class="block"><h2>Ausbau</h2><div class="paar">${rwm ? '' : feld('stand', 'Ausbaustand', g.stand, { modus: 'decimal', k: 'gross' })}${feld('ausbau', 'Ausbaudatum', K.datumIso(g.ausbau), { typ: 'date' })}</div><div id="standinfo">${standInfo(g, o)}</div>${rwm ? '' : auswahl('ohneStand', 'Stand nicht feststellbar?', g.ohneStand, K.OHNE_STAND, { leer: 'Stand ist eingetragen' })}${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD, { info: g.grundAuto ? 'Vom vorigen Gerät übernommen' : '' })}${fotoFeld(g.fotos, 'fotos', 'Foto altes Gerät mit Stand', 2, rwm ? 'RWM' : '')}</section>` : ''}
   ${aus && !rwm && K.hatStichtag(typ) ? `<section class="block"><h2>Stichtagswert altes Gerät</h2>${g.stichNein ? '' : `<div class="paar">${feld('stichWert', 'Wert am Stichtag', g.stichWert, { modus: 'decimal' })}${feld('stichDatum', 'Stichtag', K.datumIso(g.stichDatum), { typ: 'date' })}</div>`}<label class="haken"><input type="checkbox" data-f="stichNein" ${g.stichNein ? 'checked' : ''}> Nicht ablesbar</label></section>` : ''}
   ${!neuNur && s >= 4 ? `<section class="block"><h2>Dokumentation</h2>${s === 5 ? auswahl('warum', 'Warum nicht möglich?', g.warum, K.WARUM_NICHT) : ''}${g.art === 'bestand' && !rwm ? raumFeld('raum', { raum: g.raum ?? o.RAUM }) + (g.raum != null && g.raum !== o.RAUM ? raumGrund('raum', g) : '') : ''}${g.art === 'alt' ? feld('hinw', 'Aktueller Stand oder Hinweis', g.hinw) + (s === 4 ? wmzWahl(g, typ) : '') : ''}${fotoFeld(g.fotos, 'fotos', 'Foto', 2, rwm ? 'RWM' : '')}</section>` : ''}
   ${!neuNur && ein && g.zt ? `<section class="block"><h2>${g.wieder ? 'Wiedermontage' : 'Einbau neues Gerät'}</h2>${g.wieder ? wiederTeil(g.zt) : neuTeil(g.zt, typ, 'zt', rwm)}</section>` : ''}
@@ -291,13 +374,49 @@ function seiteGeraet() {
   ${typ === '100' && (neuNur || (s === 2 && !g.fort) || s >= 4 || (ein && (platz || !g.hkGleich && (g.hk || g.hkNeu)))) ? hkTeil(g, neuNur || platz || g.hkNeu || (g.art === 'alt' && s === 4)) : ''}
   ${s || neuNur ? `<section class="block"><h2>Bemerkung</h2>${auswahl('code', 'Code', g.code, codes(rwm ? 'codeRm' : 'codeMe'), { leer: 'Kein Code' })}${feld('memo', 'Bemerkung', g.memo, { mehr: 1 })}${zko && o ? feld('antwort', 'Antwort an das Büro', g.antwort, { mehr: 1 }) + `<fieldset class="haken"><legend>Durchgeführt</legend>${Object.entries(rwm ? K.ZKO_ANTWORTEN_RWM : K.ZKO_AUFGABEN).map(([i, t]) => `<label><input type="checkbox" data-bit="${i}" ${(+g.antwortBits || 0) >> i & 1 ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</fieldset>` : ''}</section>` : ''}
   <div id="pruef">${zeige ? pruefHtml(p) : ''}</div><button class="link rot" data-t="verwerfen">${g.art === 'bestand' ? 'Eingaben zu diesem Gerät verwerfen' : 'Gerät löschen'}</button></main>
-  <footer><button class="b" data-t="geraetFertig" ${s || neuNur ? '' : 'disabled'}>Gerät fertig</button></footer>`;
+  <footer class="lauf"><button class="b" id="fuss1"></button><button class="b zweit" id="fuss2" data-t="geraetFertig" ${s || neuNur ? '' : 'disabled'}></button></footer>`;
+}
+// ───────────────────────── Zug um Zug durch die Nutzeinheit ─────────────────────────
+const laufListe = (a, nr) => K.laufweg((neListe(a).find(n => n.id === nr)?.geraete || []).filter(g => !vorErledigt(g)));
+// Nächstes offenes Gerät in Laufrichtung, übersprungene kommen am Ende dran
+function naechstes(a, nr, id) { const l = laufListe(a, nr), i = l.findIndex(x => x.id === id); return [...l.slice(i + 1), ...l.slice(0, Math.max(i, 0))].find(x => !eintrag(a, nr, x)?.ok) || null; }
+const schritt = () => K.naechsterSchritt(lese(auftrag()), auftrag().erf, hier().ne, ger());
+// Der untere Knopf führt immer zum nächsten fehlenden Punkt, erst danach zum nächsten Gerät. Die Knöpfe bleiben stehen, nur der Text wechselt.
+function fuss() {
+  const b = $('#fuss1'), z = $('#fuss2'), g = b && hier().s === 'geraet' && ger(); if (!g) return;
+  const x = schritt(), mehr = g.art !== 'bestand' || !!naechstes(auftrag(), hier().ne, g.id);
+  const t = x ? ['geraetWeiter', 'Weiter: ' + x.text] : g.art === 'bestand' ? mehr ? ['geraetNaechstes', 'Fertig, nächstes Gerät'] : ['geraetFertig', 'Fertig, zur Nutzeinheit'] : ['geraetNaechstes', 'Fertig, nächstes Gerät'];
+  if (b.dataset.t !== t[0]) b.dataset.t = t[0]; if (b.textContent !== t[1]) b.textContent = t[1]; z.hidden = !x && !mehr; const u = x ? 'Was fehlt?' : 'Zur Liste'; if (z.textContent !== u) z.textContent = u;
+}
+// auto: nur hinblättern, nichts öffnen, was der Monteur nicht angetippt hat
+function geheZu(x, auto) {
+  if (!x) return $('#fuss1')?.focus({ preventScroll: true });
+  if (x.art === 'pruef') return auto ? null : TUN.geraetFertig();
+  if (x.art === 'scan') return auto === 'scan' || !auto ? TUN.scan({ dataset: { p: x.ziel }, still: !!auto }) : null;
+  const el = x.art === 'foto' ? $(`[data-foto-neu="${x.ziel}"]`) : x.art === 'raum' ? $(`[data-raum="${x.ziel}"]`) : x.art === 'katalog' ? $(`.waehle[data-p="${x.ziel}"]`) : x.art === 'typ' ? $(`[data-t=typOk][data-p="${x.ziel}"]`) : $(`#app [data-f="${x.ziel}"]`);
+  if (!el) return auto ? null : TUN.geraetFertig();
+  for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  const kasten = el.closest('.fneu,.f,.wahl,.erk') || el; kasten.scrollIntoView({ block: 'center' });
+  document.querySelectorAll('.jetzt').forEach(y => y.classList.remove('jetzt')); kasten.classList.add('jetzt');
+  if (x.art === 'foto' || x.art === 'katalog') { if (!auto) el.click(); } else if (x.art === 'raum') { if (!auto) el.focus(); } else if (el.tagName === 'SELECT') { if (!auto) { el.focus(); try { el.showPicker?.(); } catch { /* öffnet dann der Monteur */ } } } else if (el.type !== 'radio') el.focus({ preventScroll: true });
+}
+function geheStatt(s) { hinweisWeg(); Z.weg[Z.weg.length - 1] = s; male(); scrollTo(0, 0); }
+function oeffneBestand(a, nr, o) { if (!eintrag(a, nr, o)) erfNe(a, nr).geraete.push({ art: 'bestand', id: o.id, typ: o.TYP, uid: uid(), status: '', code: '', memo: '', fotos: [] }); return { s: 'geraet', a: a.id, ne: nr, id: o.id }; }
+// Geräteart in der offenen Maske wechseln, ohne sie zu verlassen
+function artLeiste(g, a) {
+  if (lese(a).typ.rwm) return ''; const l = [...ARTEN, ...(g.art === 'alt' ? [] : ['1500'])], kurz = { 100: 'HKV', 200: 'Wärme&shy;zähler', 300: 'Warm&shy;wasser', 400: 'Kalt&shy;wasser', 1500: 'Rauch&shy;melder' };
+  return `<div class="arten" role="group" aria-label="Geräteart">${l.map(t => `<button data-t="artWechsel" data-typ="${t}" class="${g.typ === t ? 'an' : ''}" aria-pressed="${g.typ === t}">${kurz[t]}</button>`).join('')}</div>`;
+}
+function standInfo(g, o) {
+  const typ = o?.TYP || g.typ; if (!o?.ABL_STD || !['200', '210', '300', '400'].includes(typ) || !g.stand || K.stand(g.stand) === null) return '';
+  const x = K.pruefeGeraet(lese(auftrag()), auftrag().erf, hier().ne, g).buero.find(y => y.art === 'stand'), v = (+K.stand(g.stand) - +o.ABL_STD).toLocaleString('de-DE', { maximumFractionDigits: 3 });
+  return x ? `<div class="tipp warn"><b>Stand bitte noch einmal ablesen.</b> ${esc(x.text)}.</div>` : `<p class="mut">Verbrauch seit der letzten Ablesung: ${v} ${esc(o.UNIT || '')}</p>`;
 }
 const pruefHtml = p => (p.buero.length ? `<div class="tipp"><b>Geht zur Freigabe ins Büro</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : '') + (p.fehler.length ? `<div class="tipp schlecht"><b>Noch zu ergänzen</b><ul>${p.fehler.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '') + (p.hinweise.length ? `<div class="tipp warn"><b>Bitte prüfen</b><ul>${p.hinweise.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
 
 // ───────────────────────── Seite: Abschluss ─────────────────────────
 function abschlussLage(a) {
-  const d = lese(a), f = [], h = [], ne = neListe(a);
+  const d = lese(a), f = a.konflikt ? ['Auf einem anderen Handy wurde weitergearbeitet. Bitte zuerst im Auftrag wählen, welcher Stand gilt.'] : [], h = [], ne = neListe(a);
   for (const n of ne) {
     const e = a.erf.ne[n.id], w = neWert(a, n);
     for (const g of e?.geraete || []) { const name = 'NE ' + n.id + ', Gerät ' + nrText(g.nr || n.geraete.find(x => x.id === g.id)?.NR), p = K.pruefeGeraet(d, a.erf, n.id, g); if (!g.ok) f.push(name + ': ' + (p.fehler[0] || 'noch nicht als fertig bestätigt.')); else if (p.fehler.length) f.push(name + ': ' + p.fehler[0]); p.hinweise.forEach(x => h.push(name + ': ' + x)); }
@@ -337,7 +456,7 @@ function male() {
   const h = hier();
   if (h.a && !auftrag()) { Z.weg = [{ s: 'liste' }]; }
   if (['geraet', 'gtw'].includes(hier().s) && !ger()) { Z.weg.pop(); }
-  $('#app').innerHTML = SEITEN[hier().s](); $('#app').dataset.seite = hier().s; bilder();
+  $('#app').innerHTML = SEITEN[hier().s](); $('#app').dataset.seite = hier().s; bilder(); fuss();
 }
 function neuMalen() { const y = scrollY; male(); scrollTo(0, y); }
 async function bilder(w = document) { for (const i of w.querySelectorAll('img[data-foto]')) { const f = i.dataset.foto; if (!bildUrl.has(f)) { const x = await DB.foto(f); if (x) bildUrl.set(f, URL.createObjectURL(x.blob)); } if (bildUrl.has(f)) i.src = bildUrl.get(f); else i.alt = 'Foto fehlt'; } }
@@ -350,7 +469,7 @@ function neuesZt(o, rwm) { const b = { nr: '', einbau: jetztDatum(), raum: o.RAU
 function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x => x.std)?.g; return { ...(g ? { key: g.key, name: g.n, herst: g.h } : { key: '', name: '', herst: '' }), ...(w === 'ein' ? { abwGrund: artGrund(o.TYP, w, g?.key) } : {}) }; }
 const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => Z.stamm?.geraete.find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
 
-function geaendert(g) { g.ok = false; const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
+function geaendert(g) { queueMicrotask(fuss); g.ok = false; const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
 
 document.addEventListener('input', ev => {
   const t = ev.target;
@@ -402,18 +521,19 @@ function uebernimm(t, fertig) {
   if (/^(hk|fm)\./.test(f)) { g.hk.ahkv ||= '1'; g.hk.zeit = Date.now(); }
   if (/^hk\.(art|lang|hoch|tief|g|h|i)$/.test(f) && $('#bib')) { $('#bib').innerHTML = bibTeil(g.hk); if (f === 'hk.art') $('#arttext').textContent = K.artText(g.hk.grp, g.hk.art); }
   if (f === 'status') {
-    if (+v === 1 || +v === 2) { g.ausbau ||= jetztDatum(); if (+v === 1 && !rwm) g.grund ||= ''; }
+    if (+v === 1 || +v === 2) { g.ausbau ||= jetztDatum(); if (!g.grund && !g.fort && !g.leer && !g.wieder) { g.grund = K.letzterGrund(lese(a), a.erf, hier().ne, String(o?.TYP || g.typ)); g.grundAuto = !!g.grund; } if (g.wieder || g.fort || g.leer) g.grundAuto = false; }
     if (g.wieder && !g.zt) { g.grund ||= (o?.TYP || g.typ) === '100' ? 'Heizkörpertausch mit Altgerät' : ''; g.zt = { nr: K.ohneA(o?.NR || g.nr), raum: o?.RAUM || g.raum || '', zi: o?.ZI || '', einbau: jetztDatum(), stand: g.stand || '', standAuto: true, name: o ? o.HERSTZ || o.DESCM || '' : g.name, herst: o ? o.HERSTH || o.HNAME || '' : g.herst, key: o ? o.RECIDZ || '' : g.key, ejahr: o ? o.EJAHR : g.ejahr, hzww: o?.WMZ_HZWW, bauart: o?.BAUART, fotos: [], barcode: '' }; }
     if ((+v === 1 || +v === 3) && !g.zt) g.zt = neuesZt(o || { TYP: g.typ, RAUM: g.raum }, rwm);
   }
+  if (f === 'grund') g.grundAuto = false;
   if (f === 'typ') stelleArt(g, v);
   if (g.wieder && g.zt) { if (f === 'zt.stand') g.zt.standAuto = false; if (f === 'stand' && g.zt.standAuto) { g.zt.stand = v; const x = $('[data-f="zt.stand"]'); if (x) x.value = v; } if (f === 'nr') g.zt.nr = K.ohneA(v); for (const k of ['ejahr', 'name', 'herst', 'key']) if (g.art === 'alt') g.zt[k] = g[k]; }
   if (f === 'stichWert' && v && !g.stichDatum) { g.stichDatum = letzterStichtag(a); const x = $('[data-f="stichDatum"]'); if (x) x.value = K.datumIso(g.stichDatum); }
   if (f === 'stichNein') g.stichNein = v === '1';
   if (g.hk && !g.hk.grp && !['art', 'lang', 'hoch', 'tief', 'g', 'h', 'i', 'j', 'l', 'fm', 'bem', 'cmid', 'modell'].some(k => g.hk[k]) && !g.hk.gFrei && !(g.hk.fotos || []).length) delete g.hk;
   if (f === 'zt.einbau' && +g.status === 1) g.ausbau = v;
-  geaendert(g);
-  if (fertig && (['status', 'typ', 'hk.grp', 'zt.einbau', 'stichNein'].includes(f) || f === 'hk.art' && g.hk?.grp === '7')) neuMalen();
+  geaendert(g); if ((f === 'stand' || f === 'ohneStand') && $('#standinfo')) $('#standinfo').innerHTML = standInfo(g, o);
+  if (fertig && (['status', 'typ', 'hk.grp', 'zt.einbau', 'stichNein'].includes(f) || f === 'hk.art' && g.hk?.grp === '7')) { neuMalen(); if (f === 'status') geheZu(schritt(), true); }
   else if (fertig && hier().geprueft) $('#pruef').innerHTML = pruefHtml(K.pruefeGeraet(lese(a), a.erf, hier().ne, g));
 }
 
@@ -438,6 +558,8 @@ function setzeRaum(pfad, c) {
   if (pfad === 'raum' && g.zt && (!g.zt.raum || g.zt.raum === alt)) g.zt.raum = c;
   geaendert(g); neuMalen();
 }
+// Eingabetaste führt zum nächsten fehlenden Punkt
+document.addEventListener('keydown', ev => { const i = ev.target; if (ev.key !== 'Enter' || hier().s !== 'geraet' || !i.matches?.('#app input[data-f]')) return; ev.preventDefault(); i.blur(); const x = schritt(); if (x && x.art !== 'pruef' && x.ziel !== i.dataset.f) geheZu(x, true); });
 document.addEventListener('focusin', ev => { const i = ev.target; if (i.dataset?.raum == null) return; i.select(); raumListe(i); });
 document.addEventListener('pointerdown', ev => { raumTippt = !!ev.target.closest?.('.vor'); });
 document.addEventListener('keydown', ev => { const i = ev.target; if (i.dataset?.raum == null || ev.key !== 'Enter') return; ev.preventDefault(); const b = i.closest('.raum').querySelector('.vor button'); if (b) { raumTippt = true; i.blur(); raumTippt = false; setzeRaum(i.dataset.raum, b.dataset.c); } });
@@ -462,7 +584,7 @@ async function nimmFoto(pfad, art, datei) {
   const a = auftrag(), g = ger();
   try {
     const bild = await createImageBitmap(datei, { imageOrientation: 'from-image' }), k = Math.min(1, 1600 / Math.max(bild.width, bild.height)), c = document.createElement('canvas');
-    c.width = Math.round(bild.width * k); c.height = Math.round(bild.height * k); c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height); bild.close?.();
+    c.width = Math.round(bild.width * k); c.height = Math.round(bild.height * k); const kx = c.getContext('2d'); kx.drawImage(bild, 0, 0, c.width, c.height); bild.close?.(); const urteil = K.pruefeFoto(kx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
     const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
     if (!blob) throw new Error('Bild konnte nicht umgewandelt werden');
     letzteZeit = Math.max(Date.now(), letzteZeit + 1);
@@ -470,7 +592,10 @@ async function nimmFoto(pfad, art, datei) {
     await DB.speichereFoto({ f, auftrag: a.id, blob });
     const l = hol(g, pfad) || []; setz(g, pfad, [...l.filter(x => x?.f), { f, d: K.datumZeit(new Date()) }]);
     if (pfad === 'hk.fotos' && !g.hk.ahkv) g.hk.ahkv = '1';
-    geaendert(g); await merke(a, true); neuMalen();
+    geaendert(g); await merke(a, true); neuMalen(); const erstes = hol(g, pfad).length === 1, weiter = () => { if (hier().s === 'geraet' && erstes) geheZu(schritt(), 'scan'); };
+    if (urteil.unscharf || urteil.dunkel) {
+      blatt(`<h2>Foto ist ${urteil.dunkel ? 'zu dunkel' : 'unscharf'}</h2><img class="gross" data-foto="${esc(f)}" alt="Aufgenommenes Foto"><p>Sind Nummer und Stand gut lesbar?</p><div class="reihe zwei"><button class="b" data-t="fotoNochmal" data-p="${esc(pfad)}" data-name="${esc(f)}">Neu aufnehmen</button><button class="b zweit" data-t="ja">Lesbar, verwenden</button></div>`); bilder($('#blatt')); frage.f = weiter;
+    } else weiter();
   } catch (e) { melde('Foto nicht gespeichert: ' + (e?.name === 'QuotaExceededError' ? 'Speicher voll.' : e?.message || e), 'schlecht'); }
 }
 
@@ -524,7 +649,7 @@ async function holen(leise) {
     // Ohne Bibliothek geht alles andere trotzdem
     await S.heizkoerper().then(async x => { if (x?.mass) { Z.hkBib = x; await DB.setzeWert('hkBib', x); } }).catch(() => {});
     await sendeWartende();
-    let neu = 0; const probleme = [];
+    let neu = 0, wieder = false; const probleme = [];
     if (Z.einst.monteurNr) {
       for (const x of await S.rueckstand(Z.einst.monteurNr) || []) { const a = Z.auftraege.find(y => y.rueck?.datei === x.datei && y.rueck.status === 'gesendet'); if (a) { if (x.status === 'zurueck') await holeZurueck(a, x.notiz); else if (a.rueck.server !== x.status) { a.rueck.server = x.status; await merke(a, true); } } }
       const l = await S.auftraege(Z.einst.monteurNr) || [];
@@ -532,24 +657,28 @@ async function holen(leise) {
       // Im Büro zurückgezogene, noch unberührte Aufträge verschwinden vom Gerät
       const da = new Set(l.map(x => x.id));
       for (const a of [...Z.auftraege]) if (a.serverId && !a.rueck && !Z.auftraege.some(x => x.datei === a.datei && x.rueck?.status === 'wartet') && !angefangen(a) && !da.has(a.serverId)) { Z.auftraege = Z.auftraege.filter(x => x !== a); await DB.loescheAuftrag(a.id); }
+      // Sicherung und Artikel dürfen das Laden der Aufträge nicht aufhalten
+      const zurueckgeholt = await sicherungAbgleich().catch(() => 0); if (zurueckgeholt) wieder = true; sichereAlle();
+      await artAbgleich().catch(() => {});
     }
-    if (probleme.length) melde(probleme.join(' '), 'schlecht'); else if (!leise) melde(neu ? neu + (neu === 1 ? ' neuer Auftrag.' : ' neue Aufträge.') : 'Alles aktuell.', 'gut');
+    if (probleme.length) melde(probleme.join(' '), 'schlecht'); else if (wieder) melde('Angefangene Arbeit aus der Sicherung geladen.', 'gut'); else if (!leise) melde(neu ? neu + (neu === 1 ? ' neuer Auftrag.' : ' neue Aufträge.') : 'Alles aktuell.', 'gut');
   } catch (e) { if (!leise) melde(e.message, 'schlecht'); }
   Z.laedt = false; if (['liste', 'einst'].includes(hier().s)) neuMalen();
 }
 async function schliesseAb() {
   const a = auftrag(), l = abschlussLage(a); if (l.f.length) return neuMalen();
+  if (a.fotosOffen) { const n = await fotosHolen(a); if (n) throw new Error((n === 1 ? '1 Foto' : n + ' Fotos') + ' aus der Sicherung sind noch nicht auf diesem Handy. Bitte mit Netz noch einmal versuchen.'); }
   const teil = !a.teilFix && !!hier().teil && l.offen.length > 0 && l.fertig.length > 0, jetzt = new Date();
   const r = K.erzeugeRuecklauf(a.xml, a.erf, { mitaNr: Z.einst.monteurNr || (a.demo ? '99' : ''), jetzt, datei: a.datei, teil: teil || !!a.teilFix });
   const ids = teil ? l.fertig.map(n => n.id) : Object.keys(a.erf.ne), erfTeil = { memo: a.erf.memo, ne: Object.fromEntries(ids.filter(n => a.erf.ne[n]).map(n => [n, structuredClone(a.erf.ne[n])])), gtw: teil || a.teilFix ? [] : structuredClone(a.erf.gtw || []) };
   const unterschriften = []; for (const n of ids) { const x = a.erf.ne[n]?.sig; if (x?.f && await DB.foto(x.f)) unterschriften.push({ ne: n, name: x.name, d: x.d, f: x.f }); }
-  const rueck = { ...r, fotos: K.fotosImXml(r.xml).filter(f => f.startsWith(K.basisName(a.datei) + '-')), teil: teil || !!a.teilFix, erf: erfTeil, pruefung: K.pruefeAuftrag(lese(a), a.erf, ids, teil || !!a.teilFix), unterschriften, zeit: +jetzt, status: 'wartet', mitaNr: Z.einst.monteurNr, serverId: a.serverId };
+  const rueck = { ...r, fotos: K.fotosImXml(r.xml).filter(f => f.startsWith(K.basisName(a.datei) + '-')), teil: teil || !!a.teilFix, erf: erfTeil, pruefung: K.pruefeAuftrag(lese(a), a.erf, ids, teil || !!a.teilFix), unterschriften, zeit: +jetzt, status: 'wartet', mitaNr: Z.einst.monteurNr, serverId: a.serverId, gesichert: a.sich?.hoch || [] };
   // Fotos aus einem früheren Durchgang liegen nicht auf diesem Gerät und müssen auch nicht erneut übertragen werden
   const da = []; for (const f of rueck.fotos) if (await DB.foto(f)) da.push(f); rueck.fotos = da;
   if (teil) {
     const rest = K.restAuftrag(a.xml, a.erf); rueck.rest = rest.xml;
     const erf = K.leer(); erf.gtw = a.erf.gtw || []; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
-    const fertig = { ...a, id: r.datei, rueck }; delete fertig.vomBuero; await DB.speichereAuftrag(fertig);
+    const fertig = { ...a, id: r.datei, rueck }; for (const k of ['vomBuero', 'sich', 'konflikt', 'zwang']) delete fertig[k]; await DB.speichereAuftrag(fertig);
     for (const f of [...rueck.fotos, ...unterschriften.map(u => u.f)]) { const x = await DB.foto(f); await DB.speichereFoto({ ...x, auftrag: fertig.id }); }
     Z.auftraege.push(fertig); Object.assign(a, { xml: rest.xml, erf, rest: true });
     await merke(a, true); Z.weg = [{ s: 'liste' }, { s: 'auftrag', a: fertig.id }];
@@ -560,7 +689,7 @@ async function schliesseAb() {
 async function versende(a) {
   const r = a.rueck; if (!r || r.laeuft) return; r.laeuft = true;
   try { const x = await S.sende(r, DB.foto); r.status = 'gesendet'; r.server = x?.status || ''; r.fehler = ''; melde(r.server === 'pruefung' ? 'Gesendet. Das Büro prüft den Auftrag.' : 'Gesendet.', 'gut'); } catch (e) { if (e.message === S.ABGEMELDET) { Z.ich = null; r.fehler = e.message + ' Bitte neu anmelden, danach wird automatisch gesendet. Deine Eingaben und Fotos bleiben auf dem Gerät.'; } else r.fehler = e.message + ' Wird automatisch erneut versucht.'; }
-  delete r.laeuft; await merke(a, true); if (['auftrag', 'liste'].includes(hier().s)) neuMalen();
+  delete r.laeuft; await merke(a, true); sichereAlle(); if (['auftrag', 'liste'].includes(hier().s)) neuMalen();
 }
 // Vom Büro zurückgegeben: mit allen Eingaben wieder öffnen; ein Teil-Rücklauf bleibt auf seine Nutzeinheiten beschränkt
 async function holeZurueck(a, notiz) {
@@ -568,7 +697,7 @@ async function holeZurueck(a, notiz) {
   delete a.rueck; a.vomBuero = notiz || 'Bitte prüfen.'; await merke(a, true);
 }
 async function sendeWartende() { for (const a of Z.auftraege) if (a.rueck?.status === 'wartet' && !a.demo) await versende(a); }
-addEventListener('online', () => { if (Z.ich) sendeWartende(); });
+addEventListener('online', () => { if (Z.ich) sendeWartende().then(() => { sichereAlle(); planeArtikel(0); }); });
 async function alsZip(a) {
   // Wiedermontagen dürfen auch auf diesem Weg nicht ungeprüft eingelesen werden: andere Endung, AbSys übergeht die Datei
   const zu = (a.rueck.pruefung || []).some(x => x.art === 'wieder'); if (zu) melde('Enthält eine Wiedermontage. Die XML ist im ZIP gesperrt, bitte im Büro abgeben.');
@@ -579,11 +708,22 @@ async function alsZip(a) {
   else { const x = document.createElement('a'); x.href = URL.createObjectURL(b); x.download = name; x.click(); setTimeout(() => URL.revokeObjectURL(x.href), 60000); }
   if (a.rueck.status === 'wartet' && !Z.ich) { a.rueck.status = 'datei'; await merke(a, true); neuMalen(); }
 }
+// Leere Maske für ein weiteres Gerät. art: alt, neu, rwm; da = vorhandener Rauchmelder
+function legeAn(a, ne, art, da, wieTyp, raum = '') {
+  const e = erfNe(a, ne), l = [...e.geraete].reverse().find(g => g.art === art), typ = art === 'rwm' ? '1500' : wieTyp && wieTyp !== '1500' ? wieTyp : '100', id = uid(), grund = art === 'alt' ? K.letzterGrund(lese(a), a.erf, ne, typ) : '';
+  const nr = String(neListe(a).find(n => n.id === ne).geraete.length + e.geraete.filter(g => g.art !== 'bestand').length + 1);
+  const g = { art, uid: id, typ, styp: K.stypVon(typ), nr: '', sortnr: nr, raum, code: '', memo: '', fotos: [], barcode: '' };
+  if (art === 'alt') Object.assign(g, { status: '1', ausbau: jetztDatum(), grund, grundAuto: !!grund, ...geraetAls({ TYP: typ }, 'aus') }), g.zt = neuesZt({ TYP: typ }, false);
+  if (art === 'neu') Object.assign(g, { status: '1', einbau: jetztDatum(), stand: '0.000', ejahr: String(new Date().getFullYear()), ...geraetAls({ TYP: typ }) });
+  if (art === 'rwm' && da) Object.assign(g, { vorhanden: true, eigen: '', einbau: '', name: '', artNr: '', lz: '10', bis: '', key: '' });
+  else if (art === 'rwm') { const k = Z.stamm?.geraete.find(x => x.key === Z.zuletzt.find(z => Z.stamm.geraete.some(y => y.key === z && y.typ === '1500'))) || Z.stamm?.geraete.find(x => x.art === '05-01-0003') || Z.stamm?.geraete.find(x => x.typ === '1500'); const v = l?.vorhanden ? null : l; Object.assign(g, { einbau: jetztDatum(), name: v?.name || k?.n || '', artNr: v?.artNr || k?.art || '', lz: '10', bis: String(new Date().getFullYear() + 10), key: '' }); }
+  e.geraete.push(g); if (+e.stat === 1) e.stat = 0; merke(a); return id;
+}
 const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><button class="b zweit" data-t="blattZu">Abbrechen</button><button class="b" data-t="ja">${esc(ja)}</button></div>`); frage.f = f; };
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
-  zurueck, blattZu, ja: () => { blattZu(); frage.f?.(); },
+  zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
   demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_AUFTRAG, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); male(); },
   auftrag: t => { hier().y = scrollY; gehe({ s: 'auftrag', a: t.dataset.id }); },
@@ -591,20 +731,20 @@ const TUN = {
   geraet: t => {
     const a = auftrag(); if (a.rueck) return melde('Der Auftrag ist abgeschlossen.');
     const nr = hier().ne, o = neListe(a).find(n => n.id === nr).geraete.find(g => g.id === t.dataset.id);
-    if (!eintrag(a, nr, o)) { if (vorErledigt(o)) return melde('Dieses Gerät ist in AbSys schon erledigt.'); erfNe(a, nr).geraete.push({ art: 'bestand', id: o.id, typ: o.TYP, uid: uid(), status: '', code: '', memo: '', fotos: [] }); }
-    hier().y = scrollY; gehe({ s: 'geraet', a: a.id, ne: nr, id: o.id });
+    if (!eintrag(a, nr, o) && vorErledigt(o)) return melde('Dieses Gerät ist in AbSys schon erledigt.');
+    hier().y = scrollY; gehe(oeffneBestand(a, nr, o));
+  },
+  ueberspringen: () => { const a = auftrag(), h = hier(), o = naechstes(a, h.ne, h.id); if (!o) return zurueck(); raeumeAuf(); geheStatt(oeffneBestand(a, h.ne, o)); },
+  geraetWeiter: () => geheZu(schritt()),
+  geraetNaechstes: () => TUN.geraetFertig(null, true),
+  artWechsel: t => {
+    const a = auftrag(), g = ger(), typ = t.dataset.typ; if (typ === g.typ) return;
+    if (typ !== '1500' && g.typ !== '1500') { stelleArt(g, typ); geaendert(g); return neuMalen(); }
+    if (g.nr || (g.memo || '').trim() || [...g.fotos, ...(g.hk?.fotos || [])].some(x => x?.f)) return melde('Bitte dieses Gerät zuerst fertig machen oder löschen.', 'schlecht');
+    const e = a.erf.ne[hier().ne]; e.geraete = e.geraete.filter(x => x !== g); geheStatt({ s: 'geraet', a: a.id, ne: hier().ne, uid: legeAn(a, hier().ne, typ === '1500' ? 'rwm' : 'neu', false, typ, g.raum) });
   },
   geraetNeu: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); hier().y = scrollY; gehe({ s: 'geraet', a: hier().a, ne: hier().ne, uid: t.dataset.uid }); },
-  dazu: t => {
-    const a = auftrag(), e = erfNe(a, hier().ne), art = t.dataset.art, l = [...e.geraete].reverse().find(g => g.art === art), typ = art === 'rwm' ? '1500' : '100', id = uid(), da = !!t.dataset.da;
-    const nr = String(neListe(a).find(n => n.id === hier().ne).geraete.length + e.geraete.filter(g => g.art !== 'bestand').length + 1);
-    const g = { art, uid: id, typ, styp: K.stypVon(typ), nr: '', sortnr: nr, raum: '', code: '', memo: '', fotos: [], barcode: '' };
-    if (art === 'alt') Object.assign(g, { status: '1', ausbau: jetztDatum(), grund: l?.grund || '', ...geraetAls({ TYP: typ }, 'aus') }), g.zt = neuesZt({ TYP: typ }, false);
-    if (art === 'neu') Object.assign(g, { status: '1', einbau: jetztDatum(), stand: '0.000', ejahr: String(new Date().getFullYear()), ...geraetAls({ TYP: typ }) });
-    if (art === 'rwm' && da) Object.assign(g, { vorhanden: true, eigen: '', einbau: '', name: '', artNr: '', lz: '10', bis: '', key: '' });
-    else if (art === 'rwm') { const k = Z.stamm?.geraete.find(x => x.key === Z.zuletzt.find(z => Z.stamm.geraete.some(y => y.key === z && y.typ === '1500'))) || Z.stamm?.geraete.find(x => x.art === '05-01-0003') || Z.stamm?.geraete.find(x => x.typ === '1500'); const v = l?.vorhanden ? null : l; Object.assign(g, { einbau: jetztDatum(), name: v?.name || k?.n || '', artNr: v?.artNr || k?.art || '', lz: '10', bis: String(new Date().getFullYear() + 10), key: '' }); }
-    e.geraete.push(g); if (+e.stat === 1) e.stat = 0; merke(a); hier().y = scrollY; gehe({ s: 'geraet', a: a.id, ne: hier().ne, uid: id });
-  },
+  dazu: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); const a = auftrag(), h = hier(), l = (a.erf.ne[h.ne]?.geraete || []).filter(g => g.art === t.dataset.art); h.y = scrollY; gehe({ s: 'geraet', a: a.id, ne: h.ne, uid: legeAn(a, h.ne, t.dataset.art, !!t.dataset.da, l[l.length - 1]?.typ) }); },
   gtw: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); hier().y = scrollY; gehe({ s: 'gtw', a: hier().a, uid: t.dataset.uid }); },
   gtwNeu: t => {
     const a = auftrag(), da = !!t.dataset.da, id = uid(), l = lese(a).anlage, p = geplant(a, '3000');
@@ -614,11 +754,21 @@ const TUN = {
   gtwFertig: () => { const a = auftrag(), g = ger(), p = K.pruefeGtw(lese(a), a.erf, g); hier().geprueft = true; if (p.fehler.length) { $('#pruef').innerHTML = pruefHtml(p); $('#pruef').scrollIntoView({ block: 'center' }); return; } g.ok = true; g.status = g.vorhanden ? '4' : ''; g.datum = K.datumZeit(new Date()); merke(a, true); zurueck(); },
   gtwWeg: () => frage('Dieses Gateway löschen?', 'Löschen', async () => { const a = auftrag(), g = ger(); for (const x of g.fotos) if (x?.f) await DB.loescheFoto(x.f); a.erf.gtw = a.erf.gtw.filter(x => x !== g); await merke(a, true); zurueck(); }),
   raumWahl: t => { raumTippt = false; setzeRaum(t.dataset.p, t.dataset.c); },
-  geraetFertig: () => {
+  geraetFertig: (t, weiter) => {
     const a = auftrag(), g = ger(), p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g); hier().geprueft = true;
     if (p.fehler.length) { $('#pruef').innerHTML = pruefHtml(p); $('#pruef').scrollIntoView({ block: 'center' }); return; }
-    const fertig = () => { if (g.art === 'neu') artLerne(a, g.typ, 'ein', g); if (g.art === 'alt') artLerne(a, g.typ, 'aus', g); if (g.zt && !g.wieder && +g.status !== 2) artLerne(a, origin()?.TYP || g.typ, 'ein', g.zt); g.ok = true; g.datum = K.datumZeit(new Date()); if (g.zt && g.art === 'alt') g.zt.datum = g.datum; const k = g.zt?.key || (g.art === 'neu' && g.key); if (k) { Z.zuletzt = [k, ...Z.zuletzt.filter(x => x !== k)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } neNachfuehren(a, hier().ne); merke(a, true); zurueck(); };
-    if (p.hinweise.length) { blatt(`<h2>Bitte prüfen</h2><ul>${p.hinweise.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="reihe zwei"><button class="b zweit" data-t="blattZu">Korrigieren</button><button class="b" data-t="ja">So übernehmen</button></div>`); frage.f = fertig; } else fertig();
+    const fertig = () => { if (g.art === 'neu') artLerne(a, g.typ, 'ein', g); if (g.art === 'alt') artLerne(a, g.typ, 'aus', g); if (g.zt && !g.wieder && +g.status !== 2) artLerne(a, origin()?.TYP || g.typ, 'ein', g.zt); g.ok = true; g.datum = K.datumZeit(new Date()); if (g.zt && g.art === 'alt') g.zt.datum = g.datum; const k = g.zt?.key || (g.art === 'neu' && g.key); if (k) { Z.zuletzt = [k, ...Z.zuletzt.filter(x => x !== k)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } neNachfuehren(a, hier().ne); merke(a, true); danach(); };
+    const danach = () => {
+      const h = hier(), o = weiter && g.art === 'bestand' ? naechstes(a, h.ne, g.id) : null;
+      if (o) { geheStatt(oeffneBestand(a, h.ne, o)); return melde('Fertig. Weiter mit dem nächsten Gerät.', 'gut'); }
+      if (weiter && g.art !== 'bestand') { geheStatt({ s: 'geraet', a: a.id, ne: h.ne, uid: legeAn(a, h.ne, g.art, !!g.vorhanden, g.typ) }); return melde('Fertig. Nächstes Gerät.', 'gut'); }
+      // Letztes Gerät: gleich zum Abschluss der Nutzeinheit
+      if (g.art === 'bestand' && !naechstes(a, h.ne, g.id) && Z.weg.length > 1) Z.weg[Z.weg.length - 2].y = 1e6;
+      zurueck();
+    };
+    // Auffälliger Stand: gleich vor Ort nachfragen, solange das Gerät noch in der Hand liegt
+    const st = g.standOk === g.stand ? [] : p.buero.filter(x => x.art === 'stand' && g.stand).map(x => x.text + '. Bitte noch einmal ablesen.'), hin = [...st, ...p.hinweise];
+    if (hin.length) { blatt(`<h2>Bitte prüfen</h2><ul>${hin.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="reihe zwei"><button class="b zweit" data-t="blattZu">Korrigieren</button><button class="b" data-t="ja">So übernehmen</button></div>`); frage.f = () => { if (st.length) g.standOk = g.stand; fertig(); }; } else fertig();
   },
   verwerfen: () => frage(ger().art === 'bestand' ? 'Eingaben zu diesem Gerät verwerfen?' : 'Dieses Gerät löschen?', 'Verwerfen', async () => {
     const a = auftrag(), g = ger(), e = a.erf.ne[hier().ne];
@@ -662,11 +812,11 @@ const TUN = {
   katAlle: () => { kat.alle = true; katalogListe($('[data-katsuche]').value); },
   artikel: () => { if (!Z.stamm) return melde('Bitte zuerst die Stammdaten in den Einstellungen laden.', 'schlecht'); hier().y = scrollY; gehe({ s: 'artikel', a: hier().a }); },
   artNeu: t => { kat = { typ: t.dataset.typ, w: t.dataset.w, vor: [], anlage: true }; katBlatt(); },
-  artStd: t => { const a = auftrag(), { typ, w, key } = t.dataset, f = artFach(a, typ, w); if (!f.l.includes(key)) f.l.push(key); f.fest = f.fest === key ? '' : key; artSichern(); neuMalen(); },
-  artWeg: t => { const { typ, w, key } = t.dataset, f = artFach(auftrag(), typ, w); f.l = f.l.filter(x => x !== key); if (f.fest === key) f.fest = ''; artSichern(); neuMalen(); },
+  artStd: t => { const a = auftrag(), { typ, w, key } = t.dataset; artAendern(a, typ, w, artMerk(a)[typ]?.[w]?.fest === key ? '' : key, 'fest'); neuMalen(); },
+  artWeg: t => { const { typ, w, key } = t.dataset; artAendern(auftrag(), typ, w, key, 'weg'); neuMalen(); },
   artWahl: t => { kat = { typ: t.dataset.typ, p: t.dataset.p, w: t.dataset.w, vor: [] }; TUN.katWahl(t); },
   katWahl: t => {
-    if (kat.anlage) { const f = artFach(auftrag(), kat.typ, kat.w), k = t.dataset.key; if (!f.l.includes(k)) f.l.push(k); if (kat.typ === '100' || !f.fest && !artikel(auftrag(), kat.typ, kat.w).some(x => x.std)) f.fest = k; artSichern(); blattZu(); return neuMalen(); }
+    if (kat.anlage) { const a = auftrag(), k = t.dataset.key; artAendern(a, kat.typ, kat.w, k, kat.typ === '100' || !artikel(a, kat.typ, kat.w).some(x => x.std) ? 'fest' : 'dazu'); blattZu(); return neuMalen(); }
     const g = ger(), k = Z.stamm.geraete.find(x => x.key === t.dataset.key), z = kat.p ? hol(g, kat.p) : g; if (kat.frei && k.typ !== g.typ) stelleArt(g, k.typ); Object.assign(z, { key: k.typ === '1500' ? '' : k.key, name: k.n.trim(), herst: k.h, typErkannt: false, auswahl: null }); if (kat.w === 'ein' && K.istFreieArt(k.typ)) z.abwGrund = artGrund(k.typ, 'ein', k.key); if (k.typ === '1500' || k.typ === '3000') { z.artNr = k.art; if (k.typ === '3000') z.portal = K.portalVon(k.h + ' ' + k.n) || z.portal; else if (z.vorhanden && /fremd/i.test(k.h + k.n)) z.eigen = '0'; if (k.typ === '1500') { Z.zuletzt = [k.key, ...Z.zuletzt.filter(x => x !== k.key)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } } const pr = z.barcode && K.barcode(z.barcode)?.a.PRODUCT; if (pr) { Z.produkt[pr + '|' + k.typ] = k.key; DB.setzeWert('produkt', Z.produkt); } geaendert(g); blattZu(); neuMalen(); },
   typOk: t => { const g = ger(), z = t.dataset.p ? hol(g, t.dataset.p) : g; z.typErkannt = false; geaendert(g); neuMalen(); },
   scan: async t => {
@@ -676,7 +826,7 @@ const TUN = {
       const s = await scanne($('#blatt video')); TUN.licht.s = s; $('#blatt').addEventListener('close', s.stopp, { once: true }); if (!$('#blatt').open) return s.stopp();
       const roh = await s.ergebnis; if (!roh) return;
       navigator.vibrate?.(60); blattZu(); scanErgebnis(g, z, roh, rwm);
-    } catch (e) { blattZu(); melde(e.name === 'NotAllowedError' ? 'Kein Zugriff auf die Kamera. Bitte im Browser erlauben oder die Nummer eintippen.' : e.message, 'schlecht'); }
+    } catch (e) { if ($('#scant')) blattZu(); if (!t.still) melde(e.name === 'NotAllowedError' ? 'Kein Zugriff auf die Kamera. Bitte im Browser erlauben oder die Nummer eintippen.' : e.message, 'schlecht'); }
   },
   licht: async () => { TUN.licht.an = !TUN.licht.an; if (TUN.licht.s && !(await TUN.licht.s.licht(TUN.licht.an))) melde('Dieses Gerät hat kein schaltbares Licht.'); },
   hkWahl: () => {
@@ -692,6 +842,8 @@ const TUN = {
   fmZurueck: () => { const h = ger().hk, n = merkmale(h.grp, h.art, fmLesen(h.fm)).filter(m => m.nr < fmLauf.nr).pop(); if (n) fmBlatt(n.nr, true); },
   fmFertig: () => { blattZu(); neuMalen(); }, fmLeer: () => { const g = ger(); g.hk.fm = fmText({ X1: fmLesen(g.hk.fm).X1 }); geaendert(g); neuMalen(); },
   fotoAuf: t => { const g = ger(), x = hol(g, t.dataset.p).filter(y => y?.f)[+t.dataset.i]; blatt(`<img class="gross" data-foto="${esc(x.f)}" alt="Foto"><p class="mut">${esc(x.d)}</p><div class="reihe zwei"><button class="b zweit" data-t="fotoWeg" data-p="${t.dataset.p}" data-f="${esc(x.f)}">Löschen</button><button class="b" data-t="blattZu">Schließen</button></div>`); bilder($('#blatt')); },
+  // Kamera sofort wieder öffnen: muss im selben Tipp geschehen, das Löschen folgt danach
+  fotoNochmal: async t => { const g = ger(), { p, name } = t.dataset; setz(g, p, hol(g, p).filter(x => x?.f !== name)); geaendert(g); blattZu(); neuMalen(); $(`[data-foto-neu="${p}"]`)?.click(); await DB.loescheFoto(name); },
   fotoWeg: async t => { const g = ger(), f = t.dataset.name || t.getAttribute('data-f'); setz(g, t.dataset.p, hol(g, t.dataset.p).filter(x => x?.f !== f)); await DB.loescheFoto(f); geaendert(g); blattZu(); neuMalen(); },
   sigNeu: () => {
     blatt('<h2>Unterschrift</h2><p class="mut">Ich bestätige die Arbeiten und die angezeigten Gerätenummern und Stände.</p><canvas id="sig" width="1200" height="500"></canvas><div class="reihe zwei"><button class="b zweit" data-t="blattZu">Abbrechen</button><button class="b" data-t="sigOk">Übernehmen</button></div>');
@@ -706,6 +858,8 @@ const TUN = {
   },
   abschluss: () => { const l = abschlussLage(auftrag()); gehe({ s: 'abschluss', a: hier().a, teil: !auftrag().teilFix && l.offen.length > 0 && l.fertig.length > 0 }); },
   senden: async t => { const a = auftrag(), l = abschlussLage(a); t.disabled = true; const los = () => schliesseAb().catch(e => { melde('Abschluss nicht möglich: ' + e.message, 'schlecht'); neuMalen(); }); if (l.offen.length && !hier().teil) { t.disabled = false; return frage((gtwOffen(a) ? 'Das geplante Gateway ist nicht erfasst. ' : '') + l.offen.length + ' Nutzeinheiten sind noch offen. Den ganzen Auftrag trotzdem abschließen?', 'Abschließen', los); } if (gtwOffen(a) && !hier().teil) { t.disabled = false; return frage('In der Materialliste steht ein Gateway, erfasst ist keins. Trotzdem abschließen?', 'Ohne Gateway abschließen', los); } await los(); },
+  standHier: () => { const a = auftrag(); delete a.konflikt; a.zwang = true; merke(a, true); neuMalen(); },
+  standAnderes: () => frage('Eingaben auf diesem Handy durch den Stand vom anderen Handy ersetzen?', 'Ersetzen', async () => { const a = auftrag(); if (!await uebernimmSicherung(a, a.id)) throw new Error('Der andere Stand ist nicht mehr da.'); neuMalen(); fotosHolen(a).then(() => { if (hier().a === a.id) neuMalen(); }); melde('Stand übernommen.', 'gut'); }),
   nochmal: () => versende(auftrag()), zipTeilen: () => alsZip(auftrag()).catch(e => melde('ZIP nicht gespeichert: ' + e.message, 'schlecht')),
   wiederAuf: () => frage('Auftrag wieder öffnen? Beim nächsten Abschluss entsteht ein neuer Rücklauf.', 'Öffnen', async () => { const a = auftrag(); delete a.rueck; await merke(a, true); male(); }),
   weg: () => { const a = auftrag(); frage(a.rueck?.status === 'wartet' ? 'Dieser Rücklauf wurde noch NICHT gesendet. Trotzdem samt Fotos löschen?' : 'Auftrag und Fotos von diesem Gerät löschen?', 'Löschen', async () => { Z.auftraege = Z.auftraege.filter(x => x !== a); await DB.loescheAuftrag(a.id); Z.weg = [{ s: 'liste' }]; male(); }); },
@@ -733,15 +887,18 @@ export function scanErgebnis(g, z, roh, rwm) {
   const w = g.art === 'alt' && z === g ? 'aus' : 'ein', lieg = rwm || !K.istFreieArt(typ) ? [] : artikel(auftrag(), typ, w), st = lieg.find(x => x.std && k.includes(x.g)); if (st) k = [st.g];
   if (k.length > 1) { const pl = geplant(auftrag(), typ).filter(x => k.includes(x)), zu = Z.zuletzt.find(x => k.some(y => y.key === x)); if (pl.length === 1) k = pl; else if (zu) k = k.filter(y => y.key === zu); }
   if (k.length === 1) Object.assign(z, { key: k[0].key, name: k[0].n, herst: k[0].h, typErkannt: !lieg.some(x => x.std && x.gemerkt && x.g === k[0]), ...(w === 'ein' && !rwm ? { abwGrund: z.key === k[0].key && z.abwGrund || artGrund(typ, w, k[0].key) } : {}) }); else if (k.length) Object.assign(z, { key: '', name: '', herst: '', auswahl: k.map(x => x.key), typErkannt: false });
-  geaendert(g); neuMalen(); melde('Gerät ' + K.kurzNr(z.nr) + ' erkannt.', 'gut');
+  geaendert(g); neuMalen(); melde('Gerät ' + K.kurzNr(z.nr) + ' erkannt.', 'gut'); if (hier().s === 'geraet') geheZu(schritt(), true);
 }
 document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]'); if (!t || t.disabled) return; ev.preventDefault(); if (document.activeElement?.matches?.('input,textarea') && document.activeElement !== t) document.activeElement.blur(); Promise.resolve(TUN[t.dataset.t]?.(t)).catch(e => melde('Fehler: ' + (e?.message || e), 'schlecht')); });
 
 // ───────────────────────── Start ─────────────────────────
 (async () => {
-  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
+  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel, Z.artOffen, Z.geraet] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {}), DB.wert('artOffen'), DB.wert('geraet')]); Z.einst = await DB.wert('einst') || Z.einst; }
   catch { $('#app').innerHTML = '<main><div class="tipp schlecht"><b>Dieser Browser kann keine Daten auf dem Gerät speichern.</b> Bitte kein privates Fenster verwenden.</div></main>'; return; }
   for (const a of [...Z.auftraege]) { if (a.rueck) delete a.rueck.laeuft; try { lese(a); } catch { Z.auftraege = Z.auftraege.filter(x => x !== a); } }
+  if (!Z.geraet) { Z.geraet = (uid() + uid()).replace(/[^a-z0-9]/g, ''); DB.setzeWert('geraet', Z.geraet); }
+  // Artikel aus der Zeit vor dem gemeinsamen Stand einmal an die Datenbank geben
+  if (!Z.artOffen) { const demo = K.leseAuftrag(DEMO_AUFTRAG).anlage.AL_ANLAGE_NR; Z.artOffen = Object.entries(Z.artikel).filter(([a]) => a !== demo && !/\.XML$/i.test(a)).flatMap(([a, T]) => Object.entries(T).flatMap(([t, W]) => Object.entries(W).flatMap(([w, f]) => [...f.l.map(k => ({ a, t, w, k, was: 'dazu', g: f.grund?.[k] || '' })), ...(f.fest ? [{ a, t, w, k: f.fest, was: 'fest' }] : [])]))); artSichern(); }
   if (!Z.stamm && Z.auftraege.some(a => a.demo)) Z.stamm = DEMO_STAMM;
   navigator.storage?.persist?.().catch(() => {});
   male();

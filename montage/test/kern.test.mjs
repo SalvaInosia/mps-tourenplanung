@@ -152,3 +152,19 @@ test('Artikel der Liegenschaft: Auftrag, Merkliste, Vorauswahl', () => {
   assert.equal(l('100', 'ein', { 100: { ein: { l: ['F'] } } }), 'A* F'); assert.equal(l('100', 'ein', { 100: { ein: { l: ['F'], fest: 'F' } } }), 'F* A'); assert.equal(l('100', 'ein', { 100: { ein: { l: ['F', 'A'] } } }, {}), 'F* A');
   assert.equal(l('400', 'ein', { 400: { ein: { l: ['K8'] } } }), 'K8'); assert.equal(l('400', 'ein', { 400: { ein: { l: ['K8', 'weg'], fest: 'K8' } } }), 'K8*');
 });
+
+test('Ablauf: Laufweg, nächster Schritt, Ausbaugrund vom vorigen Gerät', () => {
+  assert.deepEqual(K.laufweg([{ id: 1, RAUM: 'BA', TYP: '400' }, { id: 2, RAUM: 'WO', TYP: '1500' }, { id: 3, RAUM: 'WO', TYP: '100' }, { id: 4, RAUM: 'BA', TYP: '100' }, { id: 5, RAUM: 'BA', TYP: '1500' }]).map(x => x.id), [1, 4, 3, 5, 2]);
+  const a = { kopf: { TYP: '2' }, material: [], ne: [{ id: '1', geraete: [{ id: 'w', TYP: '400', NR: '000004711', RAUM: 'BA' }, { id: 'h', TYP: '100', NR: '000008801', RAUM: 'WO' }] }, { id: '2', geraete: [{ id: 'w2', TYP: '400', NR: '000004712', RAUM: 'BA' }] }] };
+  const g = { art: 'bestand', id: 'w', status: '', fotos: [] }, erf = { ne: { 1: { geraete: [g] } } }, s = () => { const x = K.naechsterSchritt(a, erf, '1', g); return x && x.art + ':' + x.ziel; }, F = [{ f: 'x' }];
+  const folge = [['feld:status', { status: '1', ausbau: '01.12.2026', zt: { nr: '', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:stand', { stand: '5' }], ['feld:grund', { grund: 'Eichtausch' }], ['foto:fotos', { fotos: F }], ['scan:zt', { zt: { nr: '078094517', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:zt.tippGrund', null], ['katalog:zt', null], ['foto:zt.fotos', null]];
+  for (const [soll, neu] of folge) { assert.equal(s(), soll); if (neu) Object.assign(g, neu); else Object.assign(g.zt, soll === 'feld:zt.tippGrund' ? { tippGrund: 'x' } : soll === 'katalog:zt' ? { name: 'KWZ', key: 'k' } : { fotos: F }); } assert.equal(s(), null);
+  Object.assign(g, { ok: true, datum: '01.12.2026 09:00' }); assert.equal(K.letzterGrund(a, erf, '1', '400'), 'Eichtausch'); assert.equal(K.letzterGrund(a, erf, '1', '100'), 'Eichtausch'); assert.equal(K.letzterGrund(a, erf, '2', '400'), 'Eichtausch'); assert.equal(K.letzterGrund(a, erf, '2', '100'), ''); assert.equal(K.letzterGrund(a, erf, '1', '1500'), '');
+  g.grund = 'Zähler defekt'; assert.equal(K.letzterGrund(a, erf, '1', '400'), '');
+  // Heizkostenverteiler beginnen nach dem Stichtag bei null, ein kleinerer Stand ist dort kein Befund
+  const klein = (typ, id) => { const x = structuredClone(a); x.ne[0].geraete.forEach(q => Object.assign(q, { ABL_STD: '500', ABL_DATE: '31.12.2025' })); return K.pruefeGeraet(x, { ne: {} }, '1', { art: 'bestand', id, status: '2', stand: '20', fotos: [] }).buero.some(q => q.art === 'stand'); }; assert.equal(klein('400', 'w'), true); assert.equal(klein('100', 'h'), false);
+});
+test('Fotoprüfung erkennt unscharf und dunkel', () => {
+  const b = 640, h = 480, bild = (breit, hell = 1) => { const p = new Uint8ClampedArray(b * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) { const k = q => 0.5 + 0.5 * Math.max(-1, Math.min(1, (Math.abs((q % 64) - 32) - 16) / breit)), v = (40 + 180 * k(x) * k(y)) * hell; p.set([v, v, v, 255], (y * b + x) * 4); } return p; };
+  const u = (...x) => { const { dunkel, unscharf } = K.pruefeFoto(bild(...x), b, h); return [unscharf, dunkel]; }; assert.deepEqual(u(1), [false, false]); assert.deepEqual(u(12), [true, false]); assert.equal(u(1, 0.12)[1], true); assert.deepEqual(K.pruefeFoto(new Uint8ClampedArray(b * h * 4).fill(200), b, h).unscharf, false);
+});

@@ -14,7 +14,7 @@ Ersetzt die AbSys-App bei der Montage: Auftrag laden, Geräte tauschen, fotograf
 ## Was im Büro wartet
 
 - Bestand je Geräteart vorher und nachher weicht ab (bei Neuaufnahme und Ersteinbau Rauchmelder nur, wenn es weniger werden)
-- Ausbaustand fehlt oder ist kleiner als die letzte Ablesung
+- Ausbaustand fehlt oder ist kleiner als die letzte Ablesung (nicht bei Heizkostenverteilern, sie beginnen nach dem Stichtag wieder bei null)
 - anderes Gerät als geplant
 - neue Geräte ohne Vorgänger, obwohl alte als „nicht möglich“ gemeldet sind
 - altes Gerät nicht mehr vorhanden oder mit anderer Nummer vorgefunden
@@ -37,7 +37,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek).
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek) und `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -45,11 +45,18 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 6. **Server-Skript:** `montage-ausgang.ps1` neben `absys-sync.ps1` legen, zuerst mit `-Test` starten. Der Test zeigt auch, in welchem Ordner die Fotos der bisherigen App liegen. Ohne Angabe nimmt das Skript den Ordner `Bilder` neben `Import` (`X:\AbSysApp\Bilder`), sonst in `absys-sync.json` als `"foto_ordner"` eintragen. Ist der Ordner nicht erreichbar, übergibt es nichts. Danach als geplante Aufgabe einrichten, z. B. alle 5 Minuten. Ohne aufgehendes Fenster startet es über `still.vbs`: Programm `wscript.exe`, Argumente `"C:\AbSys\still.vbs" "C:\AbSys\montage-ausgang.ps1"`. Solange AbSys nicht selbst einliest, räumt das Skript den Importordner auf: XML nach `Data`, sobald das Büro „In AbSys eingelesen“ bestätigt hat, Fotos der bisherigen App nach `Bilder`, Save-Dateien nach `Save Data`.
 7. **Probelauf:** Einen Auftrag komplett mit der App bearbeiten und in AbSys einlesen, bevor die alte App abgeschaltet wird. Denselben Auftrag nicht in beiden Apps bearbeiten.
 
+## Zug um Zug und laufende Sicherung
+
+- Der untere Knopf führt immer zum nächsten fehlenden Punkt (`naechsterSchritt` in `src/kern.js`), danach zum nächsten Gerät. Reihenfolge: Raum für Raum, Rauchmelder am Ende. Nach dem Foto des alten Geräts öffnet sich der Scanner von selbst; die Kamera für Fotos braucht im Browser immer einen Tipp.
+- Neue Geräte: Nach „Fertig, nächstes Gerät“ öffnet sich eine leere Maske, die Geräteart wechselt oben per Tipp.
+- Ausbaugrund kommt vom vorigen Gerät, Defekte ausgenommen. Auffälliger Stand wird sofort nachgefragt.
+- **Sicherung:** Eingaben und Fotos gehen während der Arbeit in `montage_sicherung` und den Fotospeicher (`sicherung/<Monteur-Nr>/`), lesbar für den Monteur und das Büro. Ein neues Handy lädt den Stand nach der Anmeldung. Haben zwei Handys gearbeitet, entscheidet der Monteur, welcher Stand gilt. Nach der Übergabe des ganzen Auftrags an AbSys wird die Sicherung gelöscht, die Fotos beim nächsten Lauf von `montage-ausgang` (frühestens einen Tag nach dem Hochladen), Vergessenes nach 90 Tagen.
+
 ## Räume, Geräte ohne Vorgänger, Gateway
 
 - Räume werden getippt (Name oder Kürzel) und aus Vorschlägen gewählt, Räume der Nutzeinheit stehen oben. „Unbekannt“ (`?`) braucht eine Begründung und geht zur Freigabe.
 - Neue und alte Geräte starten mit Heizkostenverteiler. Die Liste zeigt nur Artikel der eingestellten Geräteart, andere Arten erst über „Auch in anderen Gerätearten suchen“.
-- **Artikel der Liegenschaft** (Karte im Auftrag): je Geräteart ein vorausgewählter Artikel für Einbau und für den Ausbau fremder Geräte. Quellen: Auftrag (`ZE_KEY` geplanter Ersatz, `ZA_DESC` und Bestand als Altartikel), feste Wahl, bisher verwendete Artikel. Bei Heizkostenverteilern wird ohne Vorgabe der erste verwendete übernommen, bei Zählern stehen die Artikel zum Antippen unter dem Gerätetyp. Gemerkt je Liegenschaft auf dem Gerät des Monteurs, nicht zentral. Bei Abweichung vom Auftrag wird auch der Grund wieder eingetragen.
+- **Artikel der Liegenschaft** (Karte im Auftrag): je Geräteart ein vorausgewählter Artikel für Einbau und für den Ausbau fremder Geräte. Quellen: Auftrag (`ZE_KEY` geplanter Ersatz, `ZA_DESC` und Bestand als Altartikel), feste Wahl, bisher verwendete Artikel. Bei Heizkostenverteilern wird ohne Vorgabe der erste verwendete übernommen, bei Zählern stehen die Artikel zum Antippen unter dem Gerätetyp. Gemeinsam für alle Monteure (`montage_artikel`), ändern dürfen Monteure und Büro (Büroseite, Reiter „Artikel“). Ohne Netz gilt der Stand auf dem Handy, Änderungen werden nachgereicht. Bei Abweichung vom Auftrag wird auch der Grund wieder eingetragen.
 - Vorhandener Rauchmelder: eigener Knopf. Im Rücklauf ein `AA_RWM_NEW` mit der Bemerkung „Vorhanden, nur aufgenommen“, bei unbekanntem Einbaudatum bleibt `EINBAU` leer.
 - Gateway: am Auftrag, nicht an einer Nutzeinheit (`AA_GTW_LIST`/`AA_GTW_NEW`, Aufbau wie in der bisherigen App 9.02, Portal ist Pflicht). Ein Teil-Rücklauf enthält keine Gateways, sie gehen mit dem letzten Teil mit. Bis ein Testimport bestätigt ist, hält das Büro jeden Rücklauf mit Gateway an.
 
@@ -74,7 +81,9 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
 - Prüfung Rauchmelder (RMP) ist gesperrt, es gibt dafür keine echte Beispieldatei. Tausch Rauchmelder (RTA, RTN) ist nach dem Aufbau der alten App umgesetzt, aber nicht mit echten Rückläufern verglichen.
 - Die Skizzen der Formmerkmale (`src/formen.js`) sind eigene Vereinfachungen. Wo ein Bild fehlt, steht nur der Text; die Zahl entspricht der Erfassungsanleitung.
-- Bis zum Senden liegen Eingaben und Fotos nur auf dem Handy. Browserdaten nicht löschen.
+- Ohne Netz oder Anmeldung liegen neue Eingaben nur auf dem Handy, bis die Sicherung nachgeholt ist. Von Hand geladene Aufträge werden nicht gesichert.
+- Gibt das Büro einen Teil-Rücklauf zurück, ist er bis zur ersten Änderung nur auf dem Handy, das ihn gesendet hat.
+- Die Fotoprüfung ist an nachgestellten Bildern geeicht, nicht an echten Montagefotos. Sie fragt nur nach und sperrt nichts.
 - Den Export verschiebt niemand mehr nach `Export\Auftrag\Data`, das hat bisher die alte App ausgelöst.
 - Unterschriften bleiben im Foto-Speicher von Supabase und stehen nicht in der XML.
 - Der Gerätetyp von Heizkostenverteilern wird aus dem Nummernkreis bisheriger Montagen vorgeschlagen. Neue Nummernkreise in `KREISE` in `src/kern.js` ergänzen.

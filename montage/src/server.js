@@ -35,11 +35,20 @@ export const auftraege = nr => rpc('montage_auftraege', { p_monteur: nr });
 export const stammdaten = () => rpc('montage_stammdaten');
 export const heizkoerper = () => rpc('montage_heizkoerper');
 export const setzeStammdaten = d => rpc('montage_stammdaten_setzen', { p_daten: d });
+let kopieren = true;
+// Schon gesicherte Fotos kopiert der Server selbst, das spart die zweite Übertragung über das Handynetz
+async function kopiere(nr, f, ziel) {
+  if (!kopieren) return false;
+  const { error } = await mitZeit(sb.storage.from('montage-fotos').copy('sicherung/' + nr + '/' + f, ziel)).catch(e => ({ error: e }));
+  if (error && !/exist|duplicate/i.test(error.message || '')) { if (!/not.?found|Verbindung|fetch|network/i.test(error.message || '')) kopieren = false; return false; }
+  return !error;
+}
 export async function sende(rueck, holeFoto) {
   await braucheSitzung();
   const ordner = rueck.datei.replace(/\.XML$/i, '');
   for (const f of [...rueck.fotos, ...(rueck.unterschriften || []).map(u => u.f)]) {
     if (rueck.hoch?.includes(f)) continue;
+    if (rueck.gesichert?.includes(f) && await kopiere(rueck.mitaNr, f, ordner + '/' + f)) { (rueck.hoch ||= []).push(f); continue; }
     const x = await holeFoto(f);
     if (!x) throw new Error('Foto ' + f + ' fehlt auf diesem Gerät.');
     const { error } = await mitZeit(sb.storage.from('montage-fotos').upload(ordner + '/' + f, x.blob, { contentType: 'image/jpeg', upsert: false }), 120000);
@@ -49,6 +58,18 @@ export async function sende(rueck, holeFoto) {
   return rpc('montage_abgeben', { p_auftrag_id: rueck.serverId ?? null, p_datei: rueck.datei, p_inhalt: rueck.xml, p_fotos: rueck.fotos, p_monteur: rueck.mitaNr, p_teil: !!rueck.teil, p_rest: rueck.rest || null, p_pruefung: rueck.pruefung || [], p_erf: rueck.erf || null, p_unterschriften: rueck.unterschriften || [] });
 }
 export const rueckstand = nr => rpc('montage_rueckstand', { p_monteur: nr });
+
+// ───────── Laufende Sicherung und gemeinsame Artikel ─────────
+export async function fotoSichern(nr, f, blob) {
+  await braucheSitzung();
+  const { error } = await mitZeit(sb.storage.from('montage-fotos').upload('sicherung/' + nr + '/' + f, blob, { contentType: 'image/jpeg', upsert: false }), 120000);
+  if (error && !/exist|duplicate/i.test(error.message)) throw new Error('Foto-Sicherung: ' + error.message);
+}
+export async function fotoLaden(nr, f) { const { data, error } = await mitZeit(sb.storage.from('montage-fotos').download('sicherung/' + nr + '/' + f), 120000); if (error || !data) throw new Error('Foto ' + f + ' konnte nicht geladen werden.'); return data; }
+export const sichern = o => rpc('montage_sichern', { p_monteur: o.nr, p_auftrag_id: o.auftragId, p_datei: o.datei, p_geraet: o.geraet, p_basis: o.basis || 0, p_xml: o.xml, p_erf: o.erf, p_fotos: o.fotos, p_teilfix: !!o.teilFix, p_zwang: !!o.zwang });
+export const sicherungen = nr => rpc('montage_sicherungen', { p_monteur: nr });
+export const sicherungHolen = (nr, datei) => rpc('montage_sicherung_holen', { p_monteur: nr, p_datei: datei });
+export const artikelAbgleich = (ops, anlagen) => rpc('montage_artikel_abgleich', { p_ops: ops, p_anlagen: anlagen });
 
 // ───────── Büro ─────────
 const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am,verschoben_am';

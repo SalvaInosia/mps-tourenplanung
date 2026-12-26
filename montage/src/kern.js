@@ -566,7 +566,8 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
       if (!hatFoto(g.fotos)) f.push(rwm ? 'Foto vom alten Rauchmelder fehlt.' : 'Foto vom alten Gerät mit Stand fehlt.');
       if (!rwm) {
         if (!g.stand) { if (!g.ohneStand) f.push('Ausbaustand fehlt. Ist er nicht feststellbar, bitte den Grund wählen.'); else b.push({ art: 'stand', text: 'Kein Ausbaustand: ' + g.ohneStand }); } else std(g.stand, 'Ausbaustand');
-        if (original?.ABL_STD && g.stand && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' });
+        // Heizkostenverteiler beginnen nach dem Stichtag wieder bei null: bei 461 echten Ausbauten lag der Stand 207-mal unter der letzten Ablesung
+        if (typ !== '100' && original?.ABL_STD && g.stand && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' });
         // Zähler: sprunghafter Anstieg gegenüber dem letzten Jahresverbrauch (bei 125 echten Ausbauten 6 Treffer)
         if (['200', '300', '400'].includes(typ) && original?.ABL_STD && g.stand && stand(g.stand)) { const seit = +stand(g.stand) - +original.ABL_STD, jahr = original.ABL_V_STD ? +original.ABL_STD - +original.ABL_V_STD : 0; if (seit > Math.max(50, 5 * jahr)) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist auffällig hoch (letzte Ablesung ' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' }); }
         if (hatStichtag(typ) && !g.stichNein) { if (!g.stichWert) f.push('Stichtagswert fehlt. Ist er nicht ablesbar, bitte ankreuzen.'); else if (!g.stichDatum) f.push('Stichtag fehlt.'); }
@@ -669,3 +670,79 @@ function vergeben(auftrag, erf, ausser) {
 
 export const leer = () => ({ memo: '', ne: {}, gtw: [] });
 export const stypVon = typ => STYP_ZU_TYP[String(typ)] || '';
+
+// ───────── Ablauf bei der Montage ─────────
+// Geräte einer Nutzeinheit in Laufrichtung: Raum für Raum, Rauchmelder am Ende
+export function laufweg(geraete) {
+  const raeume = [...new Set(geraete.map(g => g.RAUM || ''))], w = g => (g.TYP === '1500' ? 1e6 : 0) + raeume.indexOf(g.RAUM || '');
+  return geraete.map((g, i) => [g, i]).sort((x, y) => w(x[0]) - w(y[0]) || x[1] - y[1]).map(x => x[0]);
+}
+// Was fehlt als Nächstes? { art: feld|foto|scan|typ|katalog|raum|pruef, ziel, text }, null = Gerät ist vollständig
+export function naechsterSchritt(auftrag, erf, nr, g) {
+  const fehler = pruefeGeraet(auftrag, erf, nr, g).fehler; if (!fehler.length) return null;
+  const o = g.art === 'bestand' ? auftrag.ne.find(n => n.id === nr)?.geraete.find(x => x.id === g.id) : null, typ = String(g.art === 'rwm' ? '1500' : o?.TYP || g.typ), rwm = typ === '1500', s = +g.status, platz = istPlatzhalter(o?.NR);
+  const S = (art, ziel, text) => ({ art, ziel, text }), einbauNeu = g.art === 'neu' || g.art === 'rwm', raumOffen = z => !z.raum || z.raum === UNBEKANNT && !(z.raumGrund || '').trim();
+  const raum = (z, p) => !z.raum ? S('raum', p + 'raum', 'Raum wählen') : S('feld', p + 'raumGrund', 'Raum begründen');
+  const geraet = (z, pf, neu) => {
+    const p = pf ? pf + '.' : '';
+    if (nrLeer(z.nr)) return S('scan', pf, neu && !z.vorhanden ? 'Neues Gerät scannen' : 'Gerät scannen');
+    if (neu && !z.barcode && !z.tippGrund) return S('feld', p + 'tippGrund', 'Warum getippt?');
+    if (z.typErkannt) return S('typ', pf, 'Gerätetyp bestätigen');
+    if (neu && !z.name && !z.artNr) return S('katalog', pf, 'Gerätetyp wählen');
+    if (z.vorhanden && z.eigen !== '1' && z.eigen !== '0') return S('feld', 'eigen', 'Wem gehört es?');
+    if (neu && typ === '200' && !+(z.hzww || 0)) return S('feld', p + 'hzww', 'Heizung oder Warmwasser');
+    if (neu && typ === '200' && !+(z.bauart || 0)) return S('feld', p + 'bauart', 'Kompakt oder Split');
+    if (neu && fehler.some(x => /^Anderes Gerät als geplant/.test(x))) return S('feld', p + 'abwGrund', 'Abweichung begründen');
+    if (raumOffen(z)) return raum(z, p);
+    return neu && !hatFoto(z.fotos) ? S('foto', p + 'fotos', z.vorhanden ? 'Foto mit Nummer' : 'Foto neues Gerät') : null;
+  };
+  let x = null;
+  if (einbauNeu) x = geraet(g, '', true);
+  else {
+    if (g.art === 'alt') x = geraet(g, '', false);
+    if (!x && !(s >= 1 && s <= 5)) x = S('feld', 'status', 'Was wurde gemacht?');
+    if (!x && fehler.some(y => /^Tatsächliche Nummer/.test(y))) x = S('feld', 'nrIst', 'Nummer am Gerät');
+    if (!x && (s === 1 || s === 2) && !g.leer) {
+      if (!g.fort && !rwm && !g.stand && !g.ohneStand) x = S('feld', 'stand', 'Ausbaustand');
+      else if (!g.grund) x = S('feld', 'grund', 'Ausbaugrund');
+      else if (!hatFoto(g.fotos)) x = S('foto', 'fotos', g.fort ? 'Foto der Stelle' : 'Foto altes Gerät');
+      else if (!g.fort && !rwm && hatStichtag(typ) && !g.stichNein && !g.stichWert) x = S('feld', 'stichWert', 'Stichtagswert');
+    }
+    if (!x && s === 5) x = !g.warum ? S('feld', 'warum', 'Warum nicht möglich?') : !hatFoto(g.fotos) ? S('foto', 'fotos', 'Foto als Beleg') : null;
+    if (!x && s === 1 && g.zt) x = g.wieder ? (raumOffen(g.zt) ? raum(g.zt, 'zt.') : !hatFoto(g.zt.fotos) ? S('foto', 'zt.fotos', 'Foto nach der Montage') : null) : geraet(g.zt, 'zt', true);
+  }
+  if (!x && typ === '100') {
+    const h = g.hk || {}, hf = pruefeAufmass(g.hk);
+    if (fehler.some(y => /unverändert/.test(y))) x = S('feld', 'hkGleich', 'Heizkörper unverändert?');
+    else if (fehler.some(y => /Aufmaß|Heizkörper/.test(y))) {
+      const k = !h.grp ? 'grp' : !String(h.art || '').trim() ? 'art' : h.grp !== '7' && !h.hoch ? 'hoch' : h.grp !== '7' && !h.tief ? 'tief' : !h.lang ? 'lang' : '';
+      x = k ? S('feld', 'hk.' + k, 'Heizkörper aufmessen') : hf.length === 1 && !hatFoto(h.fotos) ? S('foto', 'hk.fotos', 'Foto Heizkörper') : null;
+    }
+  }
+  return x || S('pruef', '', 'Fehlendes ansehen');
+}
+// Ausbaugrund vom vorigen Gerät: zuerst aus derselben Nutzeinheit, sonst von derselben Geräteart. Defekte gelten nur für ein Gerät.
+export function letzterGrund(auftrag, erf, nr, typ) {
+  const l = Object.entries(erf.ne || {}).flatMap(([ne, n]) => (n.geraete || []).filter(g => g.ok && g.grund && !g.fort && !g.leer && !g.wieder && [1, 2].includes(+g.status)).map(g => ({ ne, grund: g.grund, d: datumIso((g.datum || '').slice(0, 10)) + (g.datum || '').slice(10), typ: String(auftrag.ne.find(q => q.id === ne)?.geraete.find(q => q.id === g.id)?.TYP || g.typ) })));
+  const passt = x => (x.typ === '1500') === (typ === '1500') && !/defekt/i.test(x.grund) && (x.typ === typ || !/Heizkörper/i.test(x.grund)) && (x.ne === nr || x.typ === typ);
+  return l.filter(passt).sort((x, y) => (y.ne === nr) - (x.ne === nr) || (x.d < y.d ? 1 : x.d > y.d ? -1 : 0))[0]?.grund || '';
+}
+// Foto prüfen, ohne Dienst von außen: { dunkel, unscharf }. px = RGBA, b × h Bildpunkte.
+// Schärfe: der steilste Sprung zwischen Nachbarpunkten im Verhältnis zum Kontrast der Umgebung. Quer über 5 Punkte gemittelt,
+// sonst täuscht Bildrauschen Schärfe vor; waagerecht und senkrecht getrennt, sonst fallen verwackelte Bilder nicht auf.
+export function pruefeFoto(px, b, h) {
+  const g = new Uint8Array(b * h); let summe = 0, hell = 0;
+  for (let i = 0; i < g.length; i++) { const v = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11; g[i] = v; summe += v; if (v > 90) hell++; }
+  const richtung = (lang, quer, dl, dq) => {
+    const r = [];
+    for (let q = 0; q + 5 <= quer; q += 15) for (let l = 0; l + 32 <= lang; l += 32) {
+      let min = 255, max = 0, sprung = 0, vor = -1;
+      for (let i = l; i < l + 32; i++) { let v = 0; for (let j = 0; j < 5; j++) v += g[i * dl + (q + j) * dq]; v /= 5; if (v < min) min = v; if (v > max) max = v; if (vor >= 0 && Math.abs(v - vor) > sprung) sprung = Math.abs(v - vor); vor = v; }
+      if (max - min > 45) r.push(sprung / (max - min));
+    }
+    return r.length < 12 ? null : r.sort((x, y) => y - x)[Math.floor(r.length * 0.15)];
+  };
+  const w = [richtung(b, h, 1, b), richtung(h, b, b, 1)].filter(x => x !== null), wert = w.length ? Math.min(...w) : null;
+  return { dunkel: summe / g.length < 38 && hell / g.length < 0.04, unscharf: wert !== null && wert < SCHARF, wert };
+}
+const SCHARF = 0.2;

@@ -8,7 +8,7 @@ const db = new PGlite();
 await db.exec(`create role anon; create role authenticated; create schema auth; create schema storage; grant usage on schema auth, storage, public to authenticated, anon;
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
- create table storage.objects (id serial, bucket_id text, name text); alter table storage.objects enable row level security; grant all on storage.objects to authenticated; grant usage on sequence storage.objects_id_seq to authenticated;
+ create table storage.objects (id serial, bucket_id text, name text, created_at timestamptz default now()); alter table storage.objects enable row level security; grant all on storage.objects to authenticated; grant usage on sequence storage.objects_id_seq to authenticated;
  create table benutzer (user_id uuid, email text, name text, rolle text, ressource_id text, freigegeben boolean);
  create table ressource (id uuid primary key default gen_random_uuid(), name text, absys_nr text, aktiv boolean default true);
  create table konfig (schluessel text primary key, wert text);
@@ -17,7 +17,7 @@ await db.exec(`create role anon; create role authenticated; create schema auth; 
  create function tp_ist_buero() returns boolean language sql stable security definer as $$ select exists(select 1 from benutzer where user_id = auth.uid() and freigegeben and rolle in ('verwalter','buero')) $$;
  insert into ressource (id, name, absys_nr) values ('${M1}', 'M Eins', '7'), ('${M2}', 'M Zwei', '8');
  insert into benutzer values ('${M1}', 'a@x', 'M Eins', 'monteur', '${M1}', true), ('${B1}', 'b@x', 'Büro', 'buero', null, true), ('${X1}', 'c@x', 'Neu', 'monteur', '${M1}', false), ('${M2}', 'd@x', 'M Zwei', 'monteur', '${M2}', true);`);
-await db.exec(lies('server/01-montage.sql')); await db.exec(lies('server/01-montage.sql'));
+await db.exec(lies('server/01-montage.sql')); await db.exec(lies('server/01-montage.sql')); await db.exec(lies('server/03-sicherung.sql')); await db.exec(lies('server/03-sicherung.sql'));
 const auftrag = (nr, m, am = '2027-01-10') => db.query('insert into xml_eingang (datei, richtung, monteur_nr, auftrag_nr, datei_datum, inhalt) values ($1,$2,$3,$4,$5,$6) returning id', [`ZTA-${nr}.XML`, 'export', m, nr, am, DEMO_AUFTRAG.replace('A-2026-9001', nr)]).then(r => r.rows[0].id);
 const als = async (uid, sql, p = []) => db.transaction(async t => { await t.query(`select set_config('test.uid', $1, true)`, [uid]); await t.exec('set local role authenticated'); return (await t.query(sql, p)).rows; });
 const liste = (uid, nr) => als(uid, 'select * from montage_auftraege($1)', [nr]);
@@ -72,6 +72,32 @@ test('Wiedermontage bleibt gesperrt, auch wenn die App sie nicht meldet', async 
   const xml = K.erzeugeRuecklauf(DEMO_AUFTRAG.replace('A-2026-9001', n), { ne: { '0001': { datum: '15.01.2027 09:00', stat: 1, geraete: [g] } } }, { mitaNr: '7', jetzt: new Date(2027, 0, 15, 10, 0, 0), datei: `ZTA-${n}.XML` }).xml;
   const r = await gib(M1, n, id, { xml }), frei = () => als(B1, `select montage_entscheiden($1,'frei','')`, [r.id]); assert.equal(r.status, 'pruefung'); await assert.rejects(frei(), /noch gesperrt/); await db.exec(`insert into konfig values ('montage_wieder_frei','ja')`); await frei();
 });
+test('Laufende Sicherung: nur eigene Aufträge, Konflikt, Teil-Rücklauf, Löschen nach der Übergabe', async () => {
+  const a = 'A-2026-1040', id = await auftrag(a, '7'), datei = `ZTA-${a}.XML`, xml = DEMO_AUFTRAG.replace('A-2026-9001', a), foto = `ZTA-${a}-1700000000001.jpg`, pfad = 'sicherung/7/' + foto, G1 = 'handyeins1', G2 = 'handyzwei2';
+  const erf = { memo: 'm', ne: { '0001': { stat: 1, geraete: [] }, '0002': { stat: 0, geraete: [] } }, gtw: [] };
+  const sichere = async (uid, o = {}) => (await als(uid, 'select montage_sichern($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) j', [o.nr || '7', o.id || id, o.datei || datei, o.g || G1, o.basis ?? 0, o.xml === undefined ? xml : o.xml, JSON.stringify(o.erf || erf), o.fotos || [], !!o.teilfix, !!o.zwang]))[0].j;
+  const stand = async () => (await db.query('select * from montage_sicherung where datei = $1', [datei])).rows[0], hole = async (uid, nr = '7') => (await als(uid, 'select montage_sicherung_holen($1,$2) j', [nr, datei]))[0].j;
+  assert.deepEqual(await sichere(M1, { xml: null }), { xml_fehlt: true }); assert.deepEqual(await sichere(M1, { fotos: [foto] }), { fotos_fehlen: [foto] }); assert.equal(await stand(), undefined);
+  // Fotos: nur der eigene Ordner, sichtbar für den Monteur selbst und das Büro
+  await assert.rejects(als(M2, `insert into storage.objects (bucket_id, name) values ('montage-fotos', $1)`, [pfad]), /row-level security/); await assert.rejects(als(X1, `insert into storage.objects (bucket_id, name) values ('montage-fotos', $1)`, [pfad]), /row-level security/); await als(M1, `insert into storage.objects (bucket_id, name) values ('montage-fotos', $1)`, [pfad]);
+  for (const [u, n] of [[M1, 1], [B1, 1], [M2, 0], [X1, 0]]) assert.equal((await als(u, 'select 1 from storage.objects where name = $1', [pfad])).length, n);
+  assert.equal((await sichere(M1, { fotos: [foto] })).version, 1); assert.equal((await sichere(M1, { fotos: [foto], xml: null, basis: 1 })).version, 2); assert.equal((await stand()).xml, xml);
+  await assert.rejects(sichere(M2), /andere AbSys-Nummer/); await assert.rejects(sichere(M2, { nr: '8' }), /anderen Monteur/); await assert.rejects(hole(M2), /andere AbSys-Nummer/); await assert.rejects(als(M1, 'select * from montage_sicherung'), /permission denied/); await assert.rejects(als(M1, 'select montage_sicherung_muell()'), /permission denied/);
+  // Anderes Handy: ohne Kenntnis des letzten Stands Konflikt, mit Kenntnis oder ausdrücklich geht es
+  assert.equal((await sichere(M1, { g: G2 })).konflikt, true); assert.equal((await stand()).geraet, G1); assert.equal((await hole(M1)).erf.memo, 'm'); assert.equal((await sichere(M1, { g: G2, basis: 2, xml: null, fotos: [foto] })).version, 3); assert.equal((await sichere(M1, { basis: 2 })).konflikt, true); assert.equal((await sichere(M1, { basis: 2, zwang: true, fotos: [foto] })).version, 4);
+  // Teil gesendet: die Sicherung enthält nur noch den Rest
+  const teil = await gib(M1, a, id, { teil: true, jetzt: new Date(2027, 0, 15, 11, 0, 0) }); assert.deepEqual(Object.keys((await stand()).erf.ne), ['0002']); assert.doesNotMatch((await stand()).xml, /AA_NE ID="0001"/);
+  await db.query(`update montage_rueck set status = 'geschrieben' where id = $1`, [teil.id]); assert.ok(await stand());
+  // Ganzer Auftrag: bleibt bis zur Übergabe, danach weg samt Fotos
+  const rest = await gib(M1, a, id, { jetzt: new Date(2027, 0, 15, 12, 0, 0) }); assert.ok(await stand()); await db.exec(`update storage.objects set created_at = now() - interval '2 days'`); assert.equal((await db.query('select * from montage_sicherung_muell()')).rows.length, 0);
+  await db.query(`update montage_rueck set status = 'geschrieben' where id = $1`, [rest.id]); assert.equal(await stand(), undefined); assert.deepEqual((await db.query('select * from montage_sicherung_muell()')).rows.map(x => x.montage_sicherung_muell), [pfad]); await db.query('delete from storage.objects where name = $1', [pfad]);
+});
+test('Artikel der Liegenschaft gelten für alle Monteure und das Büro', async () => {
+  const ab = async (uid, ops, anl = ['4711']) => (await als(uid, 'select montage_artikel_abgleich($1,$2) j', [JSON.stringify(ops), anl]))[0].j, o = (was, k, m = {}) => ({ a: '4711', t: '100', w: 'ein', k, was, bez: 'Testweg 1', ...m });
+  assert.deepEqual(await ab(M1, []), []); await ab(M1, [o('dazu', 'A', { g: 'Neubau' }), o('fest', 'B')]); let l = await ab(M2, [o('fest', 'C'), o('dazu', 'A'), { was: 'unsinn' }]);
+  assert.deepEqual(l.map(x => [x.k, x.f, x.g, x.von]), [['A', false, 'Neubau', 'M Eins'], ['B', false, null, 'M Zwei'], ['C', true, null, 'M Zwei']]); l = await ab(B1, [o('fest', ''), o('weg', 'A')], null); assert.deepEqual(l.map(x => [x.k, x.f, x.von]), [['B', false, 'M Zwei'], ['C', false, 'Büro']]);
+  await assert.rejects(ab(M1, [], null), /Nur das Büro/); await assert.rejects(ab(X1, []), /freigegeben/); await assert.rejects(als(M1, 'select * from montage_artikel'), /permission denied/);
+});
 test('Edge Function und Server-Skript legen XML und Fotos ab', async t => {
   await db.exec(`update montage_rueck set status = 'geschrieben'`);
   const id = await auftrag('A-2026-1030', '7'), jetzt = new Date(2027, 0, 17, 9, 0, 0), foto = 'ZTA-A-2026-1030-1700000000000.jpg', name = `ZTA-A-2026-1030_${K.dateistempel(jetzt)}`;
@@ -83,7 +109,7 @@ test('Edge Function und Server-Skript legen XML und Fotos ab', async t => {
   // Kleiner Ersatz für den Supabase-Client auf der lokalen Datenbank
   const abfrage = tab => { const w = [], p = []; let art = 'select *', set = '', ende = ''; const q = { select: s => (art = 'select ' + s, q), update: o => { set = Object.entries(o).map(([k, v]) => (p.push(v), `${k} = $${p.length}`)).join(', '); return q; }, eq: (k, v) => (p.push(v), w.push(`${k} = $${p.length}`), q), in: (k, v) => (p.push(v), w.push(`${k} = any($${p.length})`), q), is: k => (w.push(k + ' is null'), q), order: k => (ende += ' order by ' + k, q), limit: n => (ende += ' limit ' + n, q), then: (ok, no) => db.query((set ? `update ${tab} set ${set}` : `${art} from ${tab}`) + (w.length ? ' where ' + w.join(' and ') : '') + ende, p).then(x => ({ data: x.rows, error: null }), e => ({ data: null, error: e })).then(ok, no) }; return q; };
   const js = (await transform(lies('server/montage-ausgang/index.ts').replace(/^import .*$/m, ''), { loader: 'ts' })).code;
-  new Function('createClient', 'Deno', js)(() => ({ from: abfrage, rpc: (n, a) => db.query(`select * from ${n}(${a ? '$1' : ''})`, a ? [JSON.stringify(Object.values(a)[0])] : []).then(x => ({ data: x.rows, error: null }), e => ({ data: null, error: e })), storage: { from: () => ({ remove: async l => { await db.query('delete from storage.objects where name = any($1)', [l]); return { error: null }; }, createSignedUrls: async l => ({ data: l.map(x => ({ signedUrl: basis + '/foto/' + x })) }) }) } }), { env: { get: () => 'x' }, serve: f => { fn = f; } });
+  new Function('createClient', 'Deno', js)(() => ({ from: abfrage, rpc: (n, a) => db.query(`select * from ${n}(${a ? '$1' : ''})`, a ? [JSON.stringify(Object.values(a)[0])] : []).then(x => ({ data: n === 'montage_sicherung_muell' ? x.rows.map(y => y[n]) : x.rows, error: null }), e => ({ data: null, error: e })), storage: { from: () => ({ remove: async l => { await db.query('delete from storage.objects where name = any($1)', [l]); return { error: null }; }, createSignedUrls: async l => ({ data: l.map(x => ({ signedUrl: basis + '/foto/' + x })) }) }) } }), { env: { get: () => 'x' }, serve: f => { fn = f; } });
   const srv = http.createServer(async (q, a) => { if (q.url.startsWith('/foto/')) return a.end(FOTO); const b = []; for await (const c of q) b.push(c); const w = await fn(new Request(basis + q.url, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined })); a.writeHead(w.status, Object.fromEntries(w.headers)); a.end(Buffer.from(await w.arrayBuffer())); }).listen(0); basis = 'http://127.0.0.1:' + srv.address().port; t.after(() => { srv.closeAllConnections(); srv.close(); });
   const u = basis + '/montage-ausgang'; assert.equal((await fetch(u)).status, 401); assert.equal((await fetch(u, { headers: { 'x-absys-token': 'b'.repeat(40) } })).status, 401);
   const h = { 'x-absys-token': TOK }, l = (await (await fetch(u, { headers: h })).json()).rueck; assert.equal(l.length, 1); assert.equal(l[0].inhalt, r.xml); assert.equal(l[0].fotos[0].name, foto);

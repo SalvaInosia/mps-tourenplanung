@@ -29,6 +29,9 @@ Deno.serve(async (req: Request) => {
         const e = x.fotos?.length ? await sb.storage.from('montage-fotos').remove(x.fotos.map((f: string) => x.datei.replace(/\.XML$/, '') + '/' + f)) : { error: null };
         if (!e.error) await sb.from('montage_rueck').update({ fotos_weg: true }).eq('id', x.id);
       }
+      // Fotos der laufenden Sicherung, die niemand mehr braucht
+      const m = await sb.rpc('montage_sicherung_muell');
+      if (!m.error && m.data?.length) await sb.storage.from('montage-fotos').remove(m.data);
     };
     if (req.method === 'GET') {
       await raeumeAuf();
