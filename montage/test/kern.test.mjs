@@ -144,3 +144,11 @@ test('Formmerkmale: Schlüssel eindeutig, Zuordnung zur Gruppe', async () => {
   const M = await import('../src/formen.js'); for (const [g, l] of Object.entries(M.FORM)) { assert.ok(K.HK_GRUPPEN[g]); assert.deepEqual(l.map(m => m.nr), [...new Set(l.map(m => m.nr))].sort((a, b) => a - b)); for (const m of l) assert.equal(new Set(m.werte.map(x => x[0])).size, m.werte.length, g + '/' + m.nr); }
   assert.equal(M.fmText({ F10: '1', F1: '2', X1: '1', F6: '0', F3: '' }), 'F1=2;F6=0;F10=1;X1=1;'); assert.ok(!M.merkmale('5', 'RS', {}).some(m => m.nr === 5)); assert.ok(M.merkmale('5', 'RA', {}).some(m => m.nr === 5)); assert.ok(M.merkmale('1', 'PK', { F4: '2' }).some(m => m.nr === 2));
 });
+
+test('Artikel der Liegenschaft: Auftrag, Merkliste, Vorauswahl', () => {
+  const k = [['A', '100', 'HKV A'], ['F', '100', 'Fremd EHKV'], ['K8', '400', 'APZ kalt  80'], ['K1', '400', 'APZ kalt 110']].map(([key, typ, n]) => ({ key, typ, n })), a = { ne: [{ geraete: [{ TYP: '400', HERSTZ: 'APZ kalt 80' }] }], material: [{ TYP: '100', ZA_DESC: 'Fremd EHKV', ZE_KEY: 'A' }, { TYP: '100', ZE_KEY: 'A' }, { TYP: '400', ZA_DESC: 'APZ kalt 110' }] };
+  const l = (typ, w, m, x = a) => K.artikelListe(x, k, m, typ, w).map(e => e.g.key + (e.std ? '*' : '')).join(' ');
+  assert.equal(l('100', 'ein'), 'A*'); assert.equal(l('100', 'aus'), 'F*'); assert.equal(l('400', 'ein'), ''); assert.equal(l('400', 'aus'), 'K8 K1');
+  assert.equal(l('100', 'ein', { 100: { ein: { l: ['F'] } } }), 'A* F'); assert.equal(l('100', 'ein', { 100: { ein: { l: ['F'], fest: 'F' } } }), 'F* A'); assert.equal(l('100', 'ein', { 100: { ein: { l: ['F', 'A'] } } }, {}), 'F* A');
+  assert.equal(l('400', 'ein', { 400: { ein: { l: ['K8'] } } }), 'K8'); assert.equal(l('400', 'ein', { 400: { ein: { l: ['K8', 'weg'], fest: 'K8' } } }), 'K8*');
+});

@@ -135,7 +135,7 @@ test('Raumsuche, Rauchmelder aufnehmen, Gerätesuche über alle Arten, Gateway',
   await p.locator('input[type=file][accept*=xml]').first().setInputFiles({ name: 'ZTN-A-2026-9003.XML', mimeType: 'text/xml', buffer: Buffer.from(xml) });
   await p.locator('.karte', { hasText: 'A-2026-9003' }).click(); await tipp('[data-ne="0001"]');
   // Neues Gerät: Vorauswahl Heizkostenverteiler, Suche findet Art und Typ zusammen
-  await tipp('[data-t=dazu][data-art=neu]'); assert.equal(await f('typ').inputValue(), '100'); await tipp('.waehle'); await p.locator('[data-katsuche]').fill('warm 80'); assert.equal(await p.locator('.kz').count(), 1); await foto('suche'); await tipp('.kz'); assert.equal(await f('typ').inputValue(), '300'); assert.match(await p.locator('.waehle').innerText(), /warm 80/);
+  await tipp('[data-t=dazu][data-art=neu]'); assert.equal(await f('typ').inputValue(), '100'); await tipp('.waehle'); assert.deepEqual(await p.locator('.kz b').allInnerTexts(), ['Heizkostenverteiler Funk']); await p.locator('[data-katsuche]').fill('warm 80'); assert.equal(await p.locator('.kz').count(), 0); await tipp('[data-t=katAlle]'); assert.equal(await p.locator('.kz').count(), 1); await foto('suche'); await tipp('.kz'); assert.equal(await f('typ').inputValue(), '300'); assert.match(await p.locator('.waehle').innerText(), /warm 80/);
   // Raum: Kürzel, Teilwort, Unsinn, Unbekannt
   await R.fill('ba'); await foto('raum'); await tipp('.vor:visible [data-c="BA"]'); assert.equal(await R.inputValue(), 'Bad (BA)'); await R.fill('ku'); await R.press('Enter'); assert.equal(await R.inputValue(), 'Küche (KU)');
   await R.fill('wohn'); await f('stand').focus(); assert.equal(await R.inputValue(), 'Wohnzimmer (WO)'); await R.fill('xyz'); await f('stand').focus(); assert.equal(await R.inputValue(), 'Wohnzimmer (WO)');
@@ -176,4 +176,28 @@ test('Heizkörper: Bibliothek, Formmerkmale als Bilder, Übernahme, Maßprüfung
   // Badheizkörper: eigene Feldnamen, zusammengesetzte Maße
   await neu('5003', 'BA'); await f('hk.grp').selectOption('2'); await p.getByText('Anzahl Querstege').waitFor(); await f('hk.art').fill('hwt'); await f('hk.lang').fill('600'); await f('hk.hoch').fill('1500'); await f('hk.tief').fill('30*40'); await f('hk.g').fill('ø25'); await f('hk.h').fill('24'); await f('hk.i').fill('7+7+10'); await f('hk.i').blur(); await foto('bad', '.block:has([data-f="hk.grp"])'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   h = await hk(); assert.deepEqual([h.art, h.tief, h.g, h.i], ['Bad', '30 x 40', 'Ø 25', '7/7/10']); await mach('hk.fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('5003').first().waitFor(); assert.deepEqual(fehler, []);
+});
+
+test('Artikel der Liegenschaft: Vorauswahl, Schnellerfassung, nur die gewählte Geräteart', async t => {
+  const srv = http.createServer((q, a) => { const f = D + (q.url.split('?')[0].slice(1) || 'index.html'); if (!existsSync(f)) { a.writeHead(404); return a.end(); } a.writeHead(200, { 'content-type': TYP[f.split('.').pop()] }); a.end(readFileSync(f)); }).listen(0);
+  const b = await chromium.launch(); t.after(async () => { await b.close(); srv.closeAllConnections(); srv.close(); });
+  const p = await (await b.newContext({ ...devices['Pixel 7'], locale: 'de-DE' })).newPage(), fehler = []; p.setDefaultTimeout(6000); p.on('pageerror', e => fehler.push(e.message));
+  const tipp = s => p.locator(s).first().click(), f = n => p.locator(`#app [data-f="${n}"]`), png = readFileSync(D + 'icon-512.png'), foto = async n => { if (bild) await p.screenshot({ path: `${bild}/art-${n}.png` }); }, zurueck = () => tipp('[data-t=zurueck]');
+  const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); }, raum = async (n, r) => { await p.locator(`[data-raum="${n}"]`).fill(r); await p.locator(`[data-raum="${n}"]`).press('Enter'); };
+  const typ = i => p.locator('.waehle').nth(i || 0).innerText();
+  await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('.karte'); assert.match(await p.locator('[data-t=artikel]').innerText(), /KWZ: Wohnungszähler kalt 80/);
+  // Heizkostenverteiler einmal festlegen, danach überall eingetragen
+  await tipp('[data-t=artikel]'); await tipp('[data-t=artNeu][data-typ="100"][data-w=ein]'); assert.deepEqual(await p.locator('.kz b').allInnerTexts(), ['Heizkostenverteiler Funk']); await tipp('.kz'); await tipp('[data-t=artNeu][data-typ="400"][data-w=ein]'); await p.locator('.kz', { hasText: '110' }).click(); await foto('liste'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await p.locator('[data-t=artStd][data-typ="400"][data-w=ein]').count(), 2); assert.match(await p.locator('[data-t=artStd][data-typ="400"].an').innerText(), /kalt 80[\s\S]*aus dem Auftrag/); await zurueck();
+  await tipp('[data-ne="0001"]'); await tipp('[data-t=dazu][data-art=neu]'); assert.match(await typ(), /Heizkostenverteiler Funk/);
+  // Umstellen auf Kaltwasserzähler: geplanter Artikel steht drin, der andere ist einen Tipp entfernt und merkt sich den Grund
+  await f('typ').selectOption('400'); assert.match(await typ(), /kalt 80/); await tipp('.waehle'); assert.ok((await p.locator('.kz b').allInnerTexts()).every(x => /kalt/.test(x))); await tipp('#blatt [data-t=blattZu]'); await foto('schnell'); await tipp('[data-t=artWahl]'); assert.match(await typ(), /kalt 110/);
+  await f('abwGrund').fill('Baulänge'); await f('nr').fill('6001'); await f('tippGrund').selectOption({ index: 1 }); await raum('raum', 'BA'); await mach('fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('6001').first().waitFor();
+  await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('400'); assert.match(await typ(), /kalt 80/); await tipp('[data-t=artWahl]'); assert.equal(await f('abwGrund').inputValue(), 'Baulänge'); await tipp('[data-t=verwerfen]'); await tipp('[data-t=ja]');
+  // Fremder Heizkostenverteiler: Altartikel einmal wählen, beim nächsten ist er eingetragen, auch in einer anderen Nutzeinheit
+  await tipp('[data-t=dazu][data-art=alt]'); assert.match(await typ(0), /Gerätetyp wählen/); assert.match(await typ(1), /Heizkostenverteiler Funk/); await tipp('.waehle'); await tipp('.kz');
+  await f('nr').fill('7001'); await raum('raum', 'WO'); await f('stand').fill('10'); await f('grund').selectOption({ index: 1 }); await mach('fotos'); await f('zt.nr').fill('7002'); await f('zt.tippGrund').selectOption({ index: 1 }); await raum('zt.raum', 'WO'); await mach('zt.fotos'); await f('stichNein').check();
+  await p.getByLabel('Neu oder geändert, Aufmaß erfassen', { exact: true }).check();
+  await f('hk.grp').selectOption('1'); await f('hk.art').fill('PKKPC'); await f('hk.hoch').fill('600'); await f('hk.hoch').blur(); await tipp('[data-t=bauart]'); await f('hk.lang').fill('1000'); await mach('hk.fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('7001').first().waitFor();
+  await zurueck(); await tipp('[data-ne="0002"]'); await tipp('[data-t=dazu][data-art=alt]'); assert.match(await typ(0), /Heizkostenverteiler Funk/); await zurueck(); await p.locator('.ger').first().waitFor(); assert.deepEqual(fehler, []);
 });

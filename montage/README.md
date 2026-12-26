@@ -48,7 +48,8 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 ## Räume, Geräte ohne Vorgänger, Gateway
 
 - Räume werden getippt (Name oder Kürzel) und aus Vorschlägen gewählt, Räume der Nutzeinheit stehen oben. „Unbekannt“ (`?`) braucht eine Begründung und geht zur Freigabe.
-- Neue und alte Geräte starten mit Heizkostenverteiler. Die Suche beim Gerätetyp findet Geräteart und Typ zusammen („warm 80“) und stellt die Art um.
+- Neue und alte Geräte starten mit Heizkostenverteiler. Die Liste zeigt nur Artikel der eingestellten Geräteart, andere Arten erst über „Auch in anderen Gerätearten suchen“.
+- **Artikel der Liegenschaft** (Karte im Auftrag): je Geräteart ein vorausgewählter Artikel für Einbau und für den Ausbau fremder Geräte. Quellen: Auftrag (`ZE_KEY` geplanter Ersatz, `ZA_DESC` und Bestand als Altartikel), feste Wahl, bisher verwendete Artikel. Bei Heizkostenverteilern wird ohne Vorgabe der erste verwendete übernommen, bei Zählern stehen die Artikel zum Antippen unter dem Gerätetyp. Gemerkt je Liegenschaft auf dem Gerät des Monteurs, nicht zentral. Bei Abweichung vom Auftrag wird auch der Grund wieder eingetragen.
 - Vorhandener Rauchmelder: eigener Knopf. Im Rücklauf ein `AA_RWM_NEW` mit der Bemerkung „Vorhanden, nur aufgenommen“, bei unbekanntem Einbaudatum bleibt `EINBAU` leer.
 - Gateway: am Auftrag, nicht an einer Nutzeinheit (`AA_GTW_LIST`/`AA_GTW_NEW`, Aufbau wie in der bisherigen App 9.02, Portal ist Pflicht). Ein Teil-Rücklauf enthält keine Gateways, sie gehen mit dem letzten Teil mit. Bis ein Testimport bestätigt ist, hält das Büro jeden Rücklauf mit Gateway an.
 

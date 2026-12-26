@@ -243,6 +243,18 @@ export const portalVon = herst => GTW_PORTALE.find(([, n]) => new RegExp(n, 'i')
 const ARTIKEL = [[/^WME5011G4311/, /^QDS MK (warm|kalt) Ista 2"/i], [/^WME501[01]G6311/, /^QDS Messkapsel (warm|kalt) Typ: Allmess UP 6000/i], [/^WME5011T1011/, /^QDS APZ.*110 ?mm/i], [/^HMR5000G5[01]20/, /WMZ Kompakt MK 2" Qn 1,5/i], [/^HMR5000G1020/, /WMZ Kompakt 110 ?mm/i], [/^HMR5000G1120/, /WMZ Kompakt (110 ?mm|1,5 Qn 110)/i], [/^HMR500(AG2195|0G2120)/, /WMZ Ultraschal 2,5 Qn 130 ?mm 5,2/i]];
 const KREISE = [[/^(409|415|418|419|780)/, /Q-?Caloric 5/i], [/^(542|543|611)/, /HCA e2/i], [/^100/, /[µμu]on ?2/i]];
 export const istFreieArt = typ => !!STYP_ZU_TYP[typ] && typ !== '1500';
+// Artikel einer Liegenschaft je Geräteart. w: 'ein' = Einbau, 'aus' = Ausbau (fremde Geräte, die nicht im Auftrag stehen).
+// Quellen: Auftrag (geplanter Ersatz ZE_KEY; Altartikel aus Bestand und ZA_DESC) und merk = { [typ]: { ein: { l: [key], fest }, aus: {…} } }
+// std: wird bei neuen Geräten vorausgewählt. Heizkostenverteiler sind in einer Liegenschaft einheitlich, bei Zählern gilt nur die feste Wahl oder ein einziger geplanter Artikel.
+const gleich = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+export function artikelListe(auftrag, katalog, merk, typ, w) {
+  const da = (katalog || []).filter(g => g.typ === String(typ)), key = k => da.find(g => g.key === k), name = n => gleich(n) && da.find(g => gleich(g.n) === gleich(n)), eins = l => [...new Set(l.filter(Boolean))];
+  const mat = (auftrag.material || []).filter(m => m.TYP === String(typ));
+  const plan = eins(w === 'ein' ? mat.map(m => key(m.ZE_KEY)) : [...(auftrag.ne || []).flatMap(n => n.geraete || []).filter(g => g.TYP === String(typ)).map(g => key(g.RECIDZ) || name(g.HERSTZ) || name(g.DESCM)), ...mat.map(m => { const x = name(m.ZA_DESC); return x && x !== key(m.ZE_KEY) ? x : null; })]);
+  const m = merk?.[typ]?.[w] || {}, gemerkt = eins((m.l || []).map(key)), hkv = String(typ) === '100';
+  const std = key(m.fest) || (plan.length === 1 && (hkv || w === 'ein') ? plan[0] : null) || (hkv && !plan.length ? gemerkt[0] : null) || null;
+  return eins([std, ...gemerkt, ...plan]).map(g => ({ g, std: g === std, auftrag: plan.includes(g), gemerkt: gemerkt.includes(g) }));
+}
 // Suche im Gerätekatalog über Geräteart, Kürzel, Hersteller, Bezeichnung und Artikelnummer, z. B. „warm 80“
 export function sucheGeraete(katalog, q, typen) {
   const w = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);

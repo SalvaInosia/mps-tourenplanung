@@ -7,7 +7,7 @@ import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
-const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null };
+const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {} };
 const $ = (q, w = document) => w.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -112,10 +112,32 @@ function seiteAuftrag() {
   return kopf(l.AL_STREET || d.kopf.NR, d.typ.name + ' · ' + d.kopf.NR) + `<main>${a.rueck ? rueckInfo(a) : a.vomBuero ? `<div class="tipp schlecht"><b>Vom Büro zurückgegeben:</b> ${esc(a.vomBuero)}</div>` : ''}
   <details class="block" ${angefangen(a) ? '' : 'open'}><summary>Auftragsdaten</summary><dl>${zeile('Adresse', adr && `<a href="https://maps.google.com/?q=${encodeURIComponent(adr)}" target="_blank" rel="noopener">${esc(adr)}</a>`)}${zeile('Termin', esc(terminText(d)))}${zeile('Auftrag', esc(d.kopf.DESC))}${zeile('Arbeiten', esc(d.kopf.ARBEIT))}${zeile('Hinweis', esc(l.AL_REMARK_AUFTR))}${zeile('Hausmeister', [esc(l.AL_HM_NAME), tel(l.AL_HM_TELE)].filter(Boolean).join(', '))}${zeile('Verwaltung', [esc(d.hv.HV_NAME), tel(d.hv.HV_TELEFON)].filter(Boolean).join(', '))}${zeile('Bearbeiter', [esc(d.kopf.SB_NAME), tel(d.kopf.SB_TELE)].filter(Boolean).join(', '))}</dl>
   ${d.material.length ? `<h3>Material</h3><ul class="mat">${d.material.map(m => `<li><b>${esc(m.ZA_ANZ)} ×</b> ${esc(m.ZE_HERSTZ || m.ZA_DESC)}</li>`).join('')}</ul>` : ''}</details>
+  ${a.rueck || lese(a).typ.rwm ? '' : artKarte(a)}
   ${lese(a).ne.length > 6 ? `<input class="suche" data-nesuche placeholder="Nutzeinheit, Name oder Gerätenummer" value="${esc(hier().q || '')}">` : ''}
   <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n); return `<button class="karte ne" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
   ${gtwHtml(a)}
   ${a.rueck ? '' : `<button class="b zweit" data-t="neNeu">Nutzeinheit hinzufügen</button>${feld('memo', 'Bemerkung zum Auftrag', a.erf.memo, { mehr: 1 })}`}</main>${a.rueck ? '' : `<footer><button class="b" data-t="abschluss">Auftrag abschließen</button></footer>`}`;
+}
+// ───────────────────────── Artikel der Liegenschaft: Vorauswahl und Schnellerfassung ─────────────────────────
+// Gemerkt je Liegenschaft auf diesem Gerät, gilt also auch für den Rest-Auftrag und spätere Aufträge
+const anlageNr = a => lese(a).anlage.AL_ANLAGE_NR || lese(a).kopf.ANLAGE_NR || a.id;
+const artMerk = a => Z.artikel[anlageNr(a)] || {};
+const artFach = (a, typ, w) => { const t = (Z.artikel[anlageNr(a)] ||= {})[typ] ||= {}; return t[w] ||= { l: [], fest: '' }; };
+const artSichern = () => DB.setzeWert('artikel', Z.artikel);
+const artikel = (a, typ, w) => K.artikelListe(lese(a), Z.stamm?.geraete, artMerk(a), typ, w);
+function artLerne(a, typ, w, z) { if (!z?.key || !K.istFreieArt(typ)) return; const f = artFach(a, typ, w); if (!f.l.includes(z.key)) f.l.push(z.key); if (z.abwGrund?.trim()) (f.grund ||= {})[z.key] = z.abwGrund.trim(); artSichern(); }
+const artGrund = (typ, w, key) => artMerk(auftrag())[typ]?.[w]?.grund?.[key] || '';
+const ARTEN = ['100', '200', '300', '400'];
+const artTypen = a => [...new Set([...ARTEN, ...neListe(a).flatMap(n => n.geraete.map(g => g.TYP)), ...lese(a).material.map(m => m.TYP), ...Object.keys(artMerk(a))])].filter(t => K.istFreieArt(t) && (ARTEN.includes(t) || artikel(a, t, 'ein').length || artikel(a, t, 'aus').length));
+const artName = typ => K.GERAETE[K.stypVon(typ)]?.name || typ;
+function artKarte(a) {
+  const l = artTypen(a).map(t => [t, artikel(a, t, 'ein').filter(x => x.std)[0]]).filter(x => x[1]);
+  return `<button class="karte" data-t="artikel"><div class="z1"><b>Artikel der Liegenschaft</b></div>${l.length ? l.map(([t, x]) => `<p class="mut">${esc(K.stypVon(t))}: ${esc(x.g.n)}</p>`).join('') : '<p class="mut">Noch kein Artikel vorausgewählt. Hier einmal festlegen, dann ist er bei jedem Gerät eingetragen.</p>'}</button>`;
+}
+function seiteArtikel() {
+  const a = auftrag();
+  const teil = (typ, w) => `<h3>${w === 'ein' ? 'Einbau' : 'Ausbau fremder Geräte'}</h3>${artikel(a, typ, w).map(x => `<div class="art"><button data-t="artStd" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}" class="${x.std ? 'an' : ''}" aria-pressed="${x.std}"><b>${esc(x.g.n)}</b><small>${esc([x.std ? 'Vorausgewählt' : 'Zur Auswahl', x.auftrag && 'aus dem Auftrag'].filter(Boolean).join(' · '))}</small></button>${x.gemerkt && !x.auftrag ? `<button class="link" data-t="artWeg" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">Entfernen</button>` : ''}</div>`).join('')}<button class="b zweit sm" data-t="artNeu" data-typ="${typ}" data-w="${w}">Artikel hinzufügen</button>`;
+  return kopf('Artikel der Liegenschaft', lese(a).anlage.AL_STREET || '') + `<main><div class="tipp">Der vorausgewählte Artikel ist bei jedem neuen Gerät schon eingetragen. Antippen schaltet die Vorauswahl um. Artikel, die du beim Montieren verwendest, kommen von selbst dazu.</div>${artTypen(a).map(t => `<section class="block"><h2>${esc(artName(t))}</h2>${teil(t, 'ein')}${teil(t, 'aus')}</section>`).join('')}</main>`;
 }
 // ───────────────────────── Gateway (hängt am Auftrag, nicht an einer Nutzeinheit) ─────────────────────────
 const gtwZahl = a => (a.erf.gtw || []).length;
@@ -178,9 +200,11 @@ const ger = () => { const h = hier(), a = auftrag(); if (h.s === 'gtw') return (
 const origin = () => { const h = hier(); return h.id ? neListe(auftrag()).find(n => n.id === h.ne)?.geraete.find(g => g.id === h.id) : null; };
 const istRwm = (g, o) => g.art === 'rwm' || (o?.TYP || g.typ) === '1500';
 const abweichend = (z, typ) => { const pl = lese(auftrag()).material.filter(m => m.ZE_KEY && m.TYP === typ); return pl.length > 0 && !!z.key && !pl.some(m => m.ZE_KEY === z.key); };
-// frei: Geräteart und Gerätetyp werden in einem Schritt gesucht, die Art stellt sich von selbst um
+// Schnellerfassung: die übrigen Artikel dieser Liegenschaft direkt unter dem Gerätetyp
+const artSchnell = (z, typ, pfad, w) => { const l = K.istFreieArt(typ) ? artikel(auftrag(), typ, w).filter(x => x.g.key !== z.key).slice(0, 4) : []; return l.length ? `<div class="schnell"><small>${z.key ? 'Anderer Artikel dieser Liegenschaft' : 'Artikel dieser Liegenschaft, antippen'}</small>${l.map(x => `<button data-t="artWahl" data-p="${pfad}" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">${esc(x.g.n)}</button>`).join('')}</div>` : ''; };
+// frei: Geräteart ist änderbar, die Liste zeigt trotzdem zuerst nur die eingestellte Art
 const artListe = typ => auswahl('typ', 'Geräteart', typ, Object.values(K.GERAETE).filter(x => x.typ !== '1500').map(x => [x.typ, x.name]), { leer: false });
-const typFeld = (z, typ, pfad, frei) => `${frei ? artListe(typ) : ''}<div class="f"><span>Gerätetyp</span><button class="waehle" data-t="katalog" data-p="${pfad}" data-typ="${typ}" ${frei ? 'data-frei="1"' : ''}>${z.name ? `<b>${esc(z.name)}</b><small>${esc(z.herst)}</small>` : z.auswahl ? '<b>Mehrere Typen möglich</b><small>Bitte den richtigen wählen</small>' : 'Gerätetyp wählen'}</button></div>${z.typErkannt ? `<div class="tipp erk"><span><b>Automatisch erkannt.</b> Stimmt der Gerätetyp?</span><button class="b sm" data-t="typOk" data-p="${pfad}">Stimmt</button></div>` : ''}`;
+const typFeld = (z, typ, pfad, frei, w = 'ein') => `${frei ? artListe(typ) : ''}<div class="f"><span>Gerätetyp</span><button class="waehle" data-t="katalog" data-p="${pfad}" data-typ="${typ}" data-w="${w}" ${frei ? 'data-frei="1"' : ''}>${z.name ? `<b>${esc(z.name)}</b><small>${esc(z.herst)}</small>` : z.auswahl ? '<b>Mehrere Typen möglich</b><small>Bitte den richtigen wählen</small>' : 'Gerätetyp wählen'}</button></div>${z.typErkannt ? `<div class="tipp erk"><span><b>Automatisch erkannt.</b> Stimmt der Gerätetyp?</span><button class="b sm" data-t="typOk" data-p="${pfad}">Stimmt</button></div>` : ''}${artSchnell(z, typ, pfad, w)}`;
 function wiederTeil(z) {
   return `<p class="mut">Nummer ${esc(K.kurzNr(z.nr))} und Gerätetyp bleiben gleich. Das Büro prüft jede Wiedermontage vor der Übergabe an AbSys.</p><div class="paar">${feld('zt.einbau', 'Montiert am', K.datumIso(z.einbau), { typ: 'date' })}${feld('zt.stand', 'Stand bei Montage', z.stand, { modus: 'decimal' })}</div>${raumFeld('zt.raum', z)}${raumGrund('zt.raum', z)}${fotoFeld(z.fotos, 'zt.fotos', 'Foto nach der Montage', 2)}`;
 }
@@ -254,7 +278,7 @@ function seiteGeraet() {
   ${o ? `<section class="block kompakt"><p>${esc(o.DESCM || o.DESC || (platz ? 'In AbSys ist hier noch keine Gerätenummer bekannt.' : ''))}</p><p class="mut">${esc(raumName(o.RAUM))}${o.ZI ? ' ' + esc(o.ZI) : ''}${o.EINBAU ? ' · eingebaut ' + esc(o.EINBAU) : ''}${o.EJAHR ? ' · Eichjahr ' + esc(o.EJAHR) : ''}</p>${o.ABL_STD ? `<p>Letzte Ablesung: <b>${esc(o.ABL_STD.replace('.', ','))}</b> ${esc(o.UNIT)} am ${esc(o.ABL_DATE)}</p>` : ''}${o.MODUL_NR ? `<p class="mut">Funkmodul ${esc(o.MODUL_NR)}</p>` : ''}${o.HINW ? `<p class="mut">Hinweis: ${esc(o.HINW)}</p>` : ''}</section>` : ''}
   ${o?.ersetzt ? `<div class="tipp warn"><b>In AbSys schon durch ${esc(K.kurzNr(o.ersetzt))} ersetzt, aber noch aktiv.</b> Hängt dieses Gerät nicht mehr, bitte „${platz ? 'Kein Gerät vorhanden, keins eingebaut' : 'Nicht mehr vorhanden, kein neues Gerät'}“ wählen.</div>` : ''}
   ${o?.AUFGABEM || bits ? `<div class="tipp warn"><b>Aufgabe:</b> ${esc([o.AUFGABEM, ...Object.entries(rwm ? K.ZKO_AUFGABEN_RWM : K.ZKO_AUFGABEN).filter(([i]) => bits >> i & 1).map(x => x[1])].filter(Boolean).join(', '))}</div>` : ''}
-  ${g.art === 'alt' ? `<section class="block"><h2>Altes Gerät</h2><div class="nummer">${feld('nr', 'Gerätenummer', K.kurzNr(g.nr), { max: 9 })}<button class="b" data-t="scan" data-p="" data-alt="1">Scannen</button></div>${typFeld(g, g.typ, '', 1)}<div class="paar">${raumFeld('raum', g)}${feld('ejahr', 'Eichjahr', g.ejahr, { modus: 'numeric', max: 4 })}</div>${raumGrund('raum', g)}</section>` : ''}
+  ${g.art === 'alt' ? `<section class="block"><h2>Altes Gerät</h2><div class="nummer">${feld('nr', 'Gerätenummer', K.kurzNr(g.nr), { max: 9 })}<button class="b" data-t="scan" data-p="" data-alt="1">Scannen</button></div>${typFeld(g, g.typ, '', 1, 'aus')}<div class="paar">${raumFeld('raum', g)}${feld('ejahr', 'Eichjahr', g.ejahr, { modus: 'numeric', max: 4 })}</div>${raumGrund('raum', g)}</section>` : ''}
   ${neuNur ? `<section class="block"><h2>${g.vorhanden ? 'Vorhandener Rauchmelder' : 'Einbau'}</h2>${neuTeil(g, g.typ, '', rwm)}</section>` : statusWahl}
   ${o && s && !g.leer && !g.fort && !g.wieder ? `<section class="block"><h2>Nummer am alten Gerät</h2>${platz ? '' : `<label class="haken"><input type="checkbox" data-f="nrFalsch" ${g.nrFalsch ? 'checked' : ''}> Vor Ort steht eine andere Nummer als ${esc(nrText(o.NR))}</label>`}${platz || g.nrFalsch ? feld('nrIst', 'Tatsächliche Gerätenummer', K.kurzNr(g.nrIst), { max: 12 }) : ''}</section>` : ''}
   ${g.fort ? `<section class="block"><h2>Nicht mehr vorhanden</h2><p class="mut">Das Gerät wird in AbSys als ausgebaut gemeldet. Ist es nur unzugänglich, bitte „Kein Tausch, nicht möglich“ wählen.</p><div class="paar">${feld('ausbau', 'Festgestellt am', K.datumIso(g.ausbau), { typ: 'date' })}</div>${auswahl('grund', 'Ausbaugrund', g.grund, rwm ? K.AUSBAU_GRD_RWM : K.AUSBAU_GRD)}${fotoFeld(g.fotos, 'fotos', 'Foto der Stelle', 2, rwm ? 'RWM' : '')}</section>` : ''}
@@ -307,7 +331,7 @@ function seiteEinst() {
 }
 
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, abschluss: seiteAbschluss, einst: seiteEinst };
+const SEITEN = { liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -322,8 +346,8 @@ const hol = (o, p) => p ? p.split('.').reduce((x, k) => x?.[k], o) : o;
 function setz(o, p, v) { const t = p.split('.'), l = t.pop(); let x = o; for (const k of t) x = (x[k] ||= {}); x[l] = v; }
 
 function neuesZt(o, rwm) { const b = { nr: '', einbau: jetztDatum(), raum: o.RAUM || '', zi: o.ZI || '', fotos: [], barcode: '' }; return rwm ? { ...b, name: o.DESC || '', artNr: o.ART_NR || '', lz: '10', bis: String(new Date().getFullYear() + 10), key: '' } : { ...b, stand: '0.000', ejahr: String(new Date().getFullYear()), ...geraetAls(o) }; }
-// Ist für diese Geräteart genau ein Typ geplant, wird er vorgeschlagen
-function geraetAls(o) { const p = geplant(auftrag(), o.TYP); return p.length === 1 ? { key: p[0].key, name: p[0].n, herst: p[0].h } : { key: '', name: '', herst: '' }; }
+// Vorausgewählter Artikel der Liegenschaft: fest eingestellt, aus dem Auftrag oder zuletzt verbaut
+function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x => x.std)?.g; return { ...(g ? { key: g.key, name: g.n, herst: g.h } : { key: '', name: '', herst: '' }), ...(w === 'ein' ? { abwGrund: artGrund(o.TYP, w, g?.key) } : {}) }; }
 const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => Z.stamm?.geraete.find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
 
 function geaendert(g) { g.ok = false; const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
@@ -395,8 +419,8 @@ function uebernimm(t, fertig) {
 
 // Andere Geräteart: Gerätetyp und Aufmaß der bisherigen Art gelten nicht mehr
 function stelleArt(g, typ) {
-  g.typ = typ; g.styp = K.stypVon(typ); const vorschlag = () => ({ ...geraetAls({ TYP: typ }), typErkannt: false, auswahl: null });
-  Object.assign(g, g.art === 'neu' ? vorschlag() : { key: '', name: '', herst: '', typErkannt: false, auswahl: null }); if (g.zt) Object.assign(g.zt, vorschlag());
+  g.typ = typ; g.styp = K.stypVon(typ); const vorschlag = w => ({ ...geraetAls({ TYP: typ }, w), typErkannt: false, auswahl: null });
+  Object.assign(g, vorschlag(g.art === 'neu' ? 'ein' : 'aus')); if (g.zt) Object.assign(g.zt, vorschlag());
   if (typ !== '100') { delete g.hk; delete g.hkGleich; delete g.hkNeu; }
 }
 
@@ -452,14 +476,16 @@ async function nimmFoto(pfad, art, datei) {
 
 // ───────────────────────── Gerätekatalog ─────────────────────────
 let kat = null;
+function katBlatt() { blatt(`<div class="bk"><h2>${esc(artName(kat.typ))}</h2><button class="link" data-t="blattZu">Schließen</button></div><input class="suche" data-katsuche placeholder="${kat.typ === '1500' ? 'z. B. Sontex oder Fremd' : kat.typ === '3000' ? 'z. B. Qundis' : kat.typ === '100' ? 'z. B. Qundis' : 'z. B. Qundis 80'}" autocomplete="off"><div id="katl"></div>`); katalogListe(); $('[data-katsuche]').focus(); }
 function katalogListe(q = '') {
-  // Ohne Suchwort nur die eingestellte Art, mit Suchwort alle Arten (eingestellte zuerst)
-  const frei = kat.frei, alle = K.sucheGeraete(Z.stamm?.geraete || [], q, t => t === kat.typ || frei && K.istFreieArt(t)), hier = alle.filter(g => g.typ === kat.typ), weg = new Set();
+  // Nur die eingestellte Geräteart. Andere Arten erst auf ausdrücklichen Wunsch (kat.alle)
+  const frei = kat.frei, alle = K.sucheGeraete(Z.stamm?.geraete || [], q, t => t === kat.typ || frei && kat.alle && K.istFreieArt(t)), hier = alle.filter(g => g.typ === kat.typ), weg = new Set();
   const zeile = g => `<button class="kz" data-t="katWahl" data-key="${esc(g.key)}"><b>${esc(g.n)}</b><small>${esc([g.typ !== kat.typ && K.GERAETE[K.stypVon(g.typ)]?.name, g.h, g.funk && 'Funk'].filter(Boolean).join(' · '))}</small></button>`;
   const gr = (t, l) => { l = l.filter(g => g && !weg.has(g.key)); l.forEach(g => weg.add(g.key)); return l.length ? `<h3>${esc(t)}</h3>${l.map(zeile).join('')}` : ''; }, da = k => alle.find(g => g.key === k), art = t => K.GERAETE[K.stypVon(t)]?.name || 'Alle';
-  const plan = alle.filter(g => lese(auftrag()).material.some(m => m.ZE_KEY === g.key));
-  $('#katl').innerHTML = gr('Passt zum Barcode', kat.vor.map(da)) + gr('Im Auftrag geplant', plan.filter(g => q.trim() || g.typ === kat.typ)) + gr('Zuletzt verwendet', Z.zuletzt.map(da).filter(g => g && (q.trim() || g.typ === kat.typ)).slice(0, 5)) + gr(art(kat.typ), hier) + gr('Im Auftrag geplant, andere Geräteart', plan)
+  const plan = kat.anlage || kat.w !== 'ein' ? [] : alle.filter(g => lese(auftrag()).material.some(m => m.ZE_KEY === g.key)), lieg = K.istFreieArt(kat.typ) ? artikel(auftrag(), kat.typ, kat.w).map(x => da(x.g.key)) : [];
+  $('#katl').innerHTML = gr('Passt zum Barcode', kat.vor.map(da)) + gr('Im Auftrag geplant', plan.filter(g => q.trim() || g.typ === kat.typ)) + gr('Artikel dieser Liegenschaft', lieg) + gr('Zuletzt verwendet', Z.zuletzt.map(da).filter(g => g && (q.trim() || g.typ === kat.typ)).slice(0, 5)) + gr(art(kat.typ), hier) + gr('Im Auftrag geplant, andere Geräteart', plan)
     + (q.trim() ? Object.values(K.GERAETE).filter(x => x.typ !== kat.typ).map(x => gr(x.name, alle.filter(g => g.typ === x.typ))).join('') : '') || '<p class="leer">Kein Gerätetyp gefunden.</p>';
+  if (frei && q.trim() && !kat.alle) $('#katl').insertAdjacentHTML('beforeend', `<button class="link" data-t="katAlle">Auch in anderen Gerätearten suchen</button>`);
 }
 
 // ───────────────────────── Laden und Senden ─────────────────────────
@@ -573,7 +599,7 @@ const TUN = {
     const a = auftrag(), e = erfNe(a, hier().ne), art = t.dataset.art, l = [...e.geraete].reverse().find(g => g.art === art), typ = art === 'rwm' ? '1500' : '100', id = uid(), da = !!t.dataset.da;
     const nr = String(neListe(a).find(n => n.id === hier().ne).geraete.length + e.geraete.filter(g => g.art !== 'bestand').length + 1);
     const g = { art, uid: id, typ, styp: K.stypVon(typ), nr: '', sortnr: nr, raum: '', code: '', memo: '', fotos: [], barcode: '' };
-    if (art === 'alt') Object.assign(g, { status: '1', ausbau: jetztDatum(), grund: l?.grund || '', ...(l?.typ === typ ? { key: l.key, name: l.name, herst: l.herst } : { key: '', name: '', herst: '' }) }), g.zt = neuesZt({ TYP: typ }, false);
+    if (art === 'alt') Object.assign(g, { status: '1', ausbau: jetztDatum(), grund: l?.grund || '', ...geraetAls({ TYP: typ }, 'aus') }), g.zt = neuesZt({ TYP: typ }, false);
     if (art === 'neu') Object.assign(g, { status: '1', einbau: jetztDatum(), stand: '0.000', ejahr: String(new Date().getFullYear()), ...geraetAls({ TYP: typ }) });
     if (art === 'rwm' && da) Object.assign(g, { vorhanden: true, eigen: '', einbau: '', name: '', artNr: '', lz: '10', bis: '', key: '' });
     else if (art === 'rwm') { const k = Z.stamm?.geraete.find(x => x.key === Z.zuletzt.find(z => Z.stamm.geraete.some(y => y.key === z && y.typ === '1500'))) || Z.stamm?.geraete.find(x => x.art === '05-01-0003') || Z.stamm?.geraete.find(x => x.typ === '1500'); const v = l?.vorhanden ? null : l; Object.assign(g, { einbau: jetztDatum(), name: v?.name || k?.n || '', artNr: v?.artNr || k?.art || '', lz: '10', bis: String(new Date().getFullYear() + 10), key: '' }); }
@@ -591,7 +617,7 @@ const TUN = {
   geraetFertig: () => {
     const a = auftrag(), g = ger(), p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g); hier().geprueft = true;
     if (p.fehler.length) { $('#pruef').innerHTML = pruefHtml(p); $('#pruef').scrollIntoView({ block: 'center' }); return; }
-    const fertig = () => { g.ok = true; g.datum = K.datumZeit(new Date()); if (g.zt && g.art === 'alt') g.zt.datum = g.datum; const k = g.zt?.key || (g.art === 'neu' && g.key); if (k) { Z.zuletzt = [k, ...Z.zuletzt.filter(x => x !== k)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } neNachfuehren(a, hier().ne); merke(a, true); zurueck(); };
+    const fertig = () => { if (g.art === 'neu') artLerne(a, g.typ, 'ein', g); if (g.art === 'alt') artLerne(a, g.typ, 'aus', g); if (g.zt && !g.wieder && +g.status !== 2) artLerne(a, origin()?.TYP || g.typ, 'ein', g.zt); g.ok = true; g.datum = K.datumZeit(new Date()); if (g.zt && g.art === 'alt') g.zt.datum = g.datum; const k = g.zt?.key || (g.art === 'neu' && g.key); if (k) { Z.zuletzt = [k, ...Z.zuletzt.filter(x => x !== k)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } neNachfuehren(a, hier().ne); merke(a, true); zurueck(); };
     if (p.hinweise.length) { blatt(`<h2>Bitte prüfen</h2><ul>${p.hinweise.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="reihe zwei"><button class="b zweit" data-t="blattZu">Korrigieren</button><button class="b" data-t="ja">So übernehmen</button></div>`); frage.f = fertig; } else fertig();
   },
   verwerfen: () => frage(ger().art === 'bestand' ? 'Eingaben zu diesem Gerät verwerfen?' : 'Dieses Gerät löschen?', 'Verwerfen', async () => {
@@ -632,8 +658,16 @@ const TUN = {
     blatt(`<h2>Noch ${f.soll - f.ist} Geräte offen</h2><p>Wie soll die Nutzeinheit gemeldet werden?</p><button class="b" data-t="neStat" data-s="2">Nachtermin nötig</button><button class="b zweit" data-t="neStat" data-s="3">Trotzdem abschließen</button><button class="b zweit" data-t="blattZu">Abbrechen</button>`); TUN.neStat.f = ab;
   },
   neStat: t => { blattZu(); TUN.neStat.f(+t.dataset.s, t.dataset.memo); },
-  katalog: t => { if (!Z.stamm) return melde('Bitte zuerst die Stammdaten in den Einstellungen laden.', 'schlecht'); { const z = t.dataset.p ? hol(ger(), t.dataset.p) : ger(); kat = { typ: t.dataset.typ, p: t.dataset.p, vor: z.auswahl || [], frei: !!t.dataset.frei }; } blatt(`<div class="bk"><h2>Gerätetyp</h2><button class="link" data-t="blattZu">Schließen</button></div><input class="suche" data-katsuche placeholder="${kat.typ === '1500' ? 'z. B. Sontex oder Fremd' : kat.typ === '3000' ? 'z. B. Qundis' : kat.frei ? 'Art und Typ, z. B. warm 80 oder HKV' : 'z. B. Qundis 80'}" autocomplete="off"><div id="katl"></div>`); katalogListe(); $('[data-katsuche]').focus(); },
-  katWahl: t => { const g = ger(), k = Z.stamm.geraete.find(x => x.key === t.dataset.key), z = kat.p ? hol(g, kat.p) : g; if (kat.frei && k.typ !== g.typ) stelleArt(g, k.typ); Object.assign(z, { key: k.typ === '1500' ? '' : k.key, name: k.n.trim(), herst: k.h, typErkannt: false, auswahl: null }); if (k.typ === '1500' || k.typ === '3000') { z.artNr = k.art; if (k.typ === '3000') z.portal = K.portalVon(k.h + ' ' + k.n) || z.portal; else if (z.vorhanden && /fremd/i.test(k.h + k.n)) z.eigen = '0'; if (k.typ === '1500') { Z.zuletzt = [k.key, ...Z.zuletzt.filter(x => x !== k.key)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } } const pr = z.barcode && K.barcode(z.barcode)?.a.PRODUCT; if (pr) { Z.produkt[pr + '|' + k.typ] = k.key; DB.setzeWert('produkt', Z.produkt); } geaendert(g); blattZu(); neuMalen(); },
+  katalog: t => { if (!Z.stamm) return melde('Bitte zuerst die Stammdaten in den Einstellungen laden.', 'schlecht'); { const z = t.dataset.p ? hol(ger(), t.dataset.p) : ger(); kat = { typ: t.dataset.typ, p: t.dataset.p, vor: z.auswahl || [], frei: !!t.dataset.frei, w: t.dataset.w || 'ein' }; } katBlatt(); },
+  katAlle: () => { kat.alle = true; katalogListe($('[data-katsuche]').value); },
+  artikel: () => { if (!Z.stamm) return melde('Bitte zuerst die Stammdaten in den Einstellungen laden.', 'schlecht'); hier().y = scrollY; gehe({ s: 'artikel', a: hier().a }); },
+  artNeu: t => { kat = { typ: t.dataset.typ, w: t.dataset.w, vor: [], anlage: true }; katBlatt(); },
+  artStd: t => { const a = auftrag(), { typ, w, key } = t.dataset, f = artFach(a, typ, w); if (!f.l.includes(key)) f.l.push(key); f.fest = f.fest === key ? '' : key; artSichern(); neuMalen(); },
+  artWeg: t => { const { typ, w, key } = t.dataset, f = artFach(auftrag(), typ, w); f.l = f.l.filter(x => x !== key); if (f.fest === key) f.fest = ''; artSichern(); neuMalen(); },
+  artWahl: t => { kat = { typ: t.dataset.typ, p: t.dataset.p, w: t.dataset.w, vor: [] }; TUN.katWahl(t); },
+  katWahl: t => {
+    if (kat.anlage) { const f = artFach(auftrag(), kat.typ, kat.w), k = t.dataset.key; if (!f.l.includes(k)) f.l.push(k); if (kat.typ === '100' || !f.fest && !artikel(auftrag(), kat.typ, kat.w).some(x => x.std)) f.fest = k; artSichern(); blattZu(); return neuMalen(); }
+    const g = ger(), k = Z.stamm.geraete.find(x => x.key === t.dataset.key), z = kat.p ? hol(g, kat.p) : g; if (kat.frei && k.typ !== g.typ) stelleArt(g, k.typ); Object.assign(z, { key: k.typ === '1500' ? '' : k.key, name: k.n.trim(), herst: k.h, typErkannt: false, auswahl: null }); if (kat.w === 'ein' && K.istFreieArt(k.typ)) z.abwGrund = artGrund(k.typ, 'ein', k.key); if (k.typ === '1500' || k.typ === '3000') { z.artNr = k.art; if (k.typ === '3000') z.portal = K.portalVon(k.h + ' ' + k.n) || z.portal; else if (z.vorhanden && /fremd/i.test(k.h + k.n)) z.eigen = '0'; if (k.typ === '1500') { Z.zuletzt = [k.key, ...Z.zuletzt.filter(x => x !== k.key)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } } const pr = z.barcode && K.barcode(z.barcode)?.a.PRODUCT; if (pr) { Z.produkt[pr + '|' + k.typ] = k.key; DB.setzeWert('produkt', Z.produkt); } geaendert(g); blattZu(); neuMalen(); },
   typOk: t => { const g = ger(), z = t.dataset.p ? hol(g, t.dataset.p) : g; z.typErkannt = false; geaendert(g); neuMalen(); },
   scan: async t => {
     const pfad = t.dataset.p, g = ger(), z = pfad ? hol(g, pfad) : g, o = origin(), rwm = istRwm(g, o);
@@ -696,15 +730,16 @@ export function scanErgebnis(g, z, roh, rwm) {
     const andere = Object.values(K.GERAETE).filter(x => x.typ !== typ && K.istFreieArt(x.typ)).flatMap(x => K.barcode(roh).a.PRODUCT ? K.erkenneTyp(roh, x.typ, Z.stamm?.geraete, Z.produkt) : []);
     if (new Set(andere.map(x => x.typ)).size === 1) { typ = andere[0].typ; stelleArt(g, typ); k = andere; } else if (andere.length) k = andere;
   }
+  const w = g.art === 'alt' && z === g ? 'aus' : 'ein', lieg = rwm || !K.istFreieArt(typ) ? [] : artikel(auftrag(), typ, w), st = lieg.find(x => x.std && k.includes(x.g)); if (st) k = [st.g];
   if (k.length > 1) { const pl = geplant(auftrag(), typ).filter(x => k.includes(x)), zu = Z.zuletzt.find(x => k.some(y => y.key === x)); if (pl.length === 1) k = pl; else if (zu) k = k.filter(y => y.key === zu); }
-  if (k.length === 1) Object.assign(z, { key: k[0].key, name: k[0].n, herst: k[0].h, typErkannt: true }); else if (k.length) Object.assign(z, { key: '', name: '', herst: '', auswahl: k.map(x => x.key), typErkannt: false });
+  if (k.length === 1) Object.assign(z, { key: k[0].key, name: k[0].n, herst: k[0].h, typErkannt: !lieg.some(x => x.std && x.gemerkt && x.g === k[0]), ...(w === 'ein' && !rwm ? { abwGrund: z.key === k[0].key && z.abwGrund || artGrund(typ, w, k[0].key) } : {}) }); else if (k.length) Object.assign(z, { key: '', name: '', herst: '', auswahl: k.map(x => x.key), typErkannt: false });
   geaendert(g); neuMalen(); melde('Gerät ' + K.kurzNr(z.nr) + ' erkannt.', 'gut');
 }
 document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]'); if (!t || t.disabled) return; ev.preventDefault(); if (document.activeElement?.matches?.('input,textarea') && document.activeElement !== t) document.activeElement.blur(); Promise.resolve(TUN[t.dataset.t]?.(t)).catch(e => melde('Fehler: ' + (e?.message || e), 'schlecht')); });
 
 // ───────────────────────── Start ─────────────────────────
 (async () => {
-  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib')]); Z.einst = await DB.wert('einst') || Z.einst; }
+  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
   catch { $('#app').innerHTML = '<main><div class="tipp schlecht"><b>Dieser Browser kann keine Daten auf dem Gerät speichern.</b> Bitte kein privates Fenster verwenden.</div></main>'; return; }
   for (const a of [...Z.auftraege]) { if (a.rueck) delete a.rueck.laeuft; try { lese(a); } catch { Z.auftraege = Z.auftraege.filter(x => x !== a); } }
   if (!Z.stamm && Z.auftraege.some(a => a.demo)) Z.stamm = DEMO_STAMM;
