@@ -172,6 +172,11 @@ declare v montage_rueck;
 begin
   if not tp_ist_buero() then raise exception 'Nur das Büro kann freigeben.'; end if;
   select * into v from montage_rueck where id = p_id for update;
+  -- Von Hand über „Import“ im Auftrag eingelesen: AbSys verschiebt die Datei dann nicht nach Data
+  if p_was = 'eingelesen' then
+    if v.status is distinct from 'geschrieben' or v.ohne_xml or v.eingelesen_am is not null then raise exception 'Hier gibt es nichts zu bestätigen. Bitte die Liste aktualisieren.'; end if;
+    update montage_rueck set eingelesen_am = now(), notiz = concat_ws(' · ', notiz, 'Einlesen von Hand bestätigt') where id = p_id; return;
+  end if;
   if not found or v.status <> 'pruefung' then raise exception 'Dieser Rückläufer wartet nicht mehr auf eine Freigabe. Bitte die Liste aktualisieren.'; end if;
   if p_was not in ('frei', 'zurueck', 'manuell') then raise exception 'Unbekannte Entscheidung.'; end if;
   if p_was <> 'frei' and btrim(coalesce(p_notiz, '')) = '' then raise exception 'Bitte eine Notiz eintragen.'; end if;

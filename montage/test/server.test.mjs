@@ -57,6 +57,11 @@ test('Zweiter Rückläufer wird auch nach einem Rücklauf der alten App erkannt'
   const n = 'A-2026-1041', id = await auftrag(n, '7'), alt = i => db.query(`insert into xml_eingang (datei, richtung, monteur_nr, auftrag_nr, datei_datum, inhalt) values ('alt','import','7',$1,'2027-01-12',$2)`, [n, `<AA_NE ID="${i}">`]);
   await alt('0009'); assert.equal((await gib(M1, n, id)).status, 'offen'); await db.query('delete from montage_rueck where auftrag_nr=$1', [n]); await alt('0002'); assert.equal((await gib(M1, n, id)).status, 'pruefung');
 });
+test('Büro bestätigt das Einlesen von Hand, nur nach der Übergabe', async () => {
+  const n = 'A-2026-1044', r = await gib(M1, n, await auftrag(n, '7')), ja = u => als(u, `select montage_entscheiden($1,'eingelesen','')`, [r.id]);
+  await assert.rejects(ja(B1), /nichts zu bestätigen/); await db.query(`update montage_rueck set status = 'geschrieben', geschrieben_am = now() where id = $1`, [r.id]); await assert.rejects(ja(M1), /Nur das Büro/);
+  await ja(B1); assert.ok((await db.query('select eingelesen_am from montage_rueck where id = $1', [r.id])).rows[0].eingelesen_am); await assert.rejects(ja(B1), /nichts zu bestätigen/);
+});
 test('Exporte vor dem Startdatum erscheinen nicht beim Monteur', async () => {
   const n = 'A-2026-1043', liste = async () => (await als(M1, `select datei from montage_auftraege('7')`)).some?.(x => x.datei.includes(n)); await auftrag(n, '7'); assert.equal(await liste(), true);
   await db.exec(`insert into konfig values ('absys', '{"ab_datum":"2027-06-01"}')`); assert.equal(await liste(), false);
