@@ -107,7 +107,7 @@ function seiteAuftrag() {
   ${a.rueck ? '' : `<button class="b zweit" data-t="neNeu">Nutzeinheit hinzufügen</button>${feld('memo', 'Bemerkung zum Auftrag', a.erf.memo, { mehr: 1 })}`}</main>${a.rueck ? '' : `<footer><button class="b" data-t="abschluss">Auftrag abschließen</button></footer>`}`;
 }
 const SERVER = { pruefung: 'Gesendet, wartet auf Freigabe im Büro.', offen: 'Freigegeben, Übergabe an AbSys läuft.', geschrieben: 'An AbSys übergeben.' };
-const rueckInfo = a => `<div class="tipp ${a.rueck.status === 'wartet' ? 'warn' : 'gut'}"><b>${a.rueck.status === 'gesendet' ? SERVER[a.rueck.server] || 'An das Büro gesendet.' : a.rueck.status === 'datei' ? 'Als Datei gespeichert.' : 'Fertig, aber noch nicht gesendet.'}</b> ${esc(new Date(a.rueck.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }))}${a.rueck.fehler ? `<br>${esc(a.rueck.fehler)}` : ''}<div class="reihe">${a.rueck.status !== 'gesendet' && Z.ich ? `<button class="b sm" data-t="nochmal">Jetzt senden</button>` : ''}<button class="b zweit sm" data-t="zipTeilen">Als ZIP speichern</button>${a.rueck.teil || a.rueck.status === 'gesendet' ? '' : `<button class="b zweit sm" data-t="wiederAuf">Wieder öffnen</button>`}<button class="b zweit sm" data-t="weg">Vom Gerät löschen</button></div></div>`;
+const rueckInfo = a => `<div class="tipp ${a.rueck.status === 'wartet' ? 'warn' : 'gut'}"><b>${a.rueck.status === 'gesendet' ? SERVER[a.rueck.server] || 'An das Büro gesendet.' : a.rueck.status === 'datei' ? 'Als Datei gespeichert.' : 'Fertig, aber noch nicht gesendet.'}</b> ${esc(new Date(a.rueck.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }))}${a.rueck.fehler ? `<br>${esc(a.rueck.fehler)}` : ''}<div class="reihe">${a.rueck.status !== 'gesendet' && Z.ich ? `<button class="b sm" data-t="nochmal">Jetzt senden</button>` : a.rueck.status === 'wartet' && S.verbunden() && !a.demo ? `<button class="b sm" data-t="einst">Anmelden</button>` : ''}<button class="b zweit sm" data-t="zipTeilen">Als ZIP speichern</button>${a.rueck.teil || a.rueck.status === 'gesendet' ? '' : `<button class="b zweit sm" data-t="wiederAuf">Wieder öffnen</button>`}<button class="b zweit sm" data-t="weg">Vom Gerät löschen</button></div></div>`;
 
 // ───────────────────────── Seite: Nutzeinheit ─────────────────────────
 // Schritt 1 bleibt offen, bis Name und Lage da und bestätigt sind. Erst danach kommen die Geräte.
@@ -368,7 +368,7 @@ async function ladeStamm(f) {
 }
 async function holen(leise) {
   if (Z.laedt) return;
-  if (!S.verbunden() || !(await S.sitzung().catch(() => null))) { if (!leise) { melde('Bitte zuerst anmelden.', 'schlecht'); gehe({ s: 'einst' }); } return; }
+  if (!S.verbunden() || !(await S.sitzung().catch(() => null))) { if (!leise) { if (navigator.onLine) Z.ich = null; melde('Bitte zuerst anmelden.', 'schlecht'); gehe({ s: 'einst' }); } return; }
   Z.laedt = true; if (hier().s === 'liste') male();
   try {
     Z.ich = await S.ich(); await DB.setzeWert('ich', Z.ich);
@@ -411,7 +411,7 @@ async function schliesseAb() {
 }
 async function versende(a) {
   const r = a.rueck; if (!r || r.laeuft) return; r.laeuft = true;
-  try { const x = await S.sende(r, DB.foto); r.status = 'gesendet'; r.server = x?.status || ''; r.fehler = ''; melde(r.server === 'pruefung' ? 'Gesendet. Das Büro prüft den Auftrag.' : 'Gesendet.', 'gut'); } catch (e) { r.fehler = e.message + ' Wird automatisch erneut versucht.'; }
+  try { const x = await S.sende(r, DB.foto); r.status = 'gesendet'; r.server = x?.status || ''; r.fehler = ''; melde(r.server === 'pruefung' ? 'Gesendet. Das Büro prüft den Auftrag.' : 'Gesendet.', 'gut'); } catch (e) { if (e.message === S.ABGEMELDET) { Z.ich = null; r.fehler = e.message + ' Bitte neu anmelden, danach wird automatisch gesendet. Deine Eingaben und Fotos bleiben auf dem Gerät.'; } else r.fehler = e.message + ' Wird automatisch erneut versucht.'; }
   delete r.laeuft; await merke(a, true); if (['auftrag', 'liste'].includes(hier().s)) neuMalen();
 }
 // Vom Büro zurückgegeben: mit allen Eingaben wieder öffnen; ein Teil-Rücklauf bleibt auf seine Nutzeinheiten beschränkt

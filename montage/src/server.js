@@ -17,7 +17,14 @@ export async function anmelden(email, password) {
   const { error } = await mitZeit(sb.auth.signInWithPassword({ email, password }));
   if (error) throw new Error(/invalid login/i.test(error.message) ? 'E-Mail oder Passwort stimmt nicht.' : /fetch|network|load failed/i.test(error.message) ? 'Keine Verbindung zum Server.' : error.message);
 }
-export const abmelden = () => sb?.auth.signOut();
+// Nur dieses Gerät abmelden: ohne „local“ meldet Supabase dieselbe Person auf allen Geräten ab
+export const abmelden = () => sb?.auth.signOut({ scope: 'local' });
+export const ABGEMELDET = 'Du bist nicht mehr angemeldet.';
+// Ohne Anmeldung nichts übertragen, sonst lehnt der Server die Fotos mit einer unverständlichen Meldung ab
+async function braucheSitzung() {
+  const { data, error } = await mitZeit(sb.auth.getSession());
+  if (!data.session) throw new Error(!navigator.onLine || /fetch|network|load failed/i.test(error?.message || '') ? 'Keine Verbindung zum Server.' : ABGEMELDET);
+}
 async function rpc(name, args) {
   const { data, error } = await mitZeit(sb.rpc(name, args), 60000);
   if (error) throw new Error(/Could not find the function|does not exist/i.test(error.message) ? 'Der Server ist für die Montage-App noch nicht eingerichtet.' : /fetch|network|load failed/i.test(error.message) ? 'Keine Verbindung zum Server.' : error.message);
@@ -28,6 +35,7 @@ export const auftraege = nr => rpc('montage_auftraege', { p_monteur: nr });
 export const stammdaten = () => rpc('montage_stammdaten');
 export const setzeStammdaten = d => rpc('montage_stammdaten_setzen', { p_daten: d });
 export async function sende(rueck, holeFoto) {
+  await braucheSitzung();
   const ordner = rueck.datei.replace(/\.XML$/i, '');
   for (const f of [...rueck.fotos, ...(rueck.unterschriften || []).map(u => u.f)]) {
     if (rueck.hoch?.includes(f)) continue;

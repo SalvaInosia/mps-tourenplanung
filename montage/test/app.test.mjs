@@ -80,7 +80,11 @@ test('Anmelden, Auftrag laden, Funkloch, später automatisch senden', async t =>
   assert.equal(abgabe.p_auftrag_id, 5); assert.equal(abgabe.p_monteur, '7'); assert.equal(abgabe.p_teil, true); assert.match(abgabe.p_inhalt, /<AUSBAU_STD>12500\.000</); assert.match(abgabe.p_rest, /ID="0001"/); assert.equal(fotos.length, 1); assert.equal(fotos[0], abgabe.p_datei.replace('.XML', '/') + abgabe.p_fotos[0]);
   // Büro gibt zurück: mit allen Eingaben wieder offen, nur diese Einheit, erneut abgeben
   await p.waitForTimeout(1100); const erste = abgabe.p_datei; stand = [{ datei: erste, status: 'zurueck', notiz: 'Stand bitte prüfen' }]; await p.reload(); await p.getByText('Vom Büro zurück', { exact: true }).click(); await p.getByText('Stand bitte prüfen').waitFor(); assert.equal(await p.locator('[data-ne]').count(), 1);
-  await tipp('[data-ne="0003"]'); await tipp('.ger'); assert.match(await f('stand').inputValue(), /^12500/); await f('stand').fill('12600'); await tipp('[data-t=geraetFertig]'); await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); await tipp('[data-t=senden]'); await p.getByText('wartet auf Freigabe im Büro').waitFor();
+  await tipp('[data-ne="0003"]'); await tipp('.ger'); assert.match(await f('stand').inputValue(), /^12500/); await f('stand').fill('12600'); await tipp('[data-t=geraetFertig]'); await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); 
+  // Anmeldung ging unterwegs verloren: klare Meldung statt Serverfehler, nichts wird übertragen, nach dem Anmelden geht alles hinaus
+  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/auth-token/.test(k)) localStorage.removeItem(k); }); const vorher = fotos.length;
+  await tipp('[data-t=senden]'); await p.getByText('Du bist nicht mehr angemeldet.').waitFor(); assert.equal(abgabe.p_datei, erste); assert.equal(fotos.length, vorher); stand = [];
+  await tipp('.tipp [data-t=einst]'); await f('email').fill('a@x'); await f('pass').fill('gut'); await tipp('[data-t=anmelden]'); await p.getByText('(aus der Tourenplanung)').waitFor(); await tipp('[data-t=zurueck]'); await p.getByText('wartet auf Freigabe im Büro').waitFor();
   assert.notEqual(abgabe.p_datei, erste); assert.equal(abgabe.p_teil, true); assert.match(abgabe.p_inhalt, /<AUSBAU_STD>12600\.000</); assert.doesNotMatch(abgabe.p_inhalt, /ID="000[12]"/);
   assert.deepEqual(fehler, []);
 });
