@@ -52,11 +52,15 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 - [ ] **Vorhandenen Rauchmelder aufnehmen** (wartet auf Freigabe): eigener Knopf neben „Rauchmelder einbauen“, Angabe „unser Gerät“ oder „Fremdgerät“, Gerätetyp aus dem Katalog (auch Fremdgeräte), tatsächliches Einbaudatum oder „unbekannt“, Austauschjahr, Foto. In der Bemerkung steht „Vorhanden, nur aufgenommen“, damit das Büro es von einer Montage unterscheidet.
 - [ ] **Gateway einbauen oder aufnehmen** (wartet auf Freigabe): auf Auftragsebene, nicht in einer Nutzeinheit. Nummer per Scan, Gerätetyp aus dem Katalog, Raum, Lage, Standort, Einbaudatum, Bemerkung, zwei Fotos. Steht ein Gateway in der Materialliste, erinnert die App beim Abschluss daran. Es gibt keinen echten Rücklauf mit Gateway, daher vor dem Einsatz ein Testimport.
 - [ ] **Raum „Unbekannt“** (vorgeschlagen, noch nicht bestätigt): nur mit Begründung, geht zur Freigabe.
-- [ ] **Heizkörper-Aufmaß schneller und sicherer** (vorgeschlagen, noch nicht bestätigt):
+- [ ] **Heizkörper-Aufmaß schneller und sicherer** (Punkte 1 bis 3 vom Auftraggeber gewünscht, Bau wartet auf Freigabe):
   1. Übernahme aus bereits aufgenommenen Heizkörpern des Auftrags: „Gleicher Heizkörper“ (alle Maße) oder „Gleiche Bauart, andere Länge“ (Baulänge leer). Heutiger Knopf übernimmt nur den letzten.
-  2. Formmerkmale als Bildauswahl je Heizkörpergruppe, nach dem Thermosoft-Handbuch (PDF kommt vom Auftraggeber).
-  3. Prüfung auf unplausible Maße.
+  2. Formmerkmale als Bildauswahl je Heizkörpergruppe, nach der Erfassungsanleitung von Visual Therm. Das PDF selbst und seine Bilder nicht ins Repo (öffentlich), Formen als eigene Skizzen.
+  3. Prüfung auf unplausible Maße. Dabei die Felder G, H und I je Gruppe richtig benennen: bei Badheizkörpern Quersteg-Maß, -Anzahl und -Gruppen, bei Heizwänden Flachrohr-, Rohrverteiler- und Lamellenmaß usw. Dort sind auch Angaben wie „30 x 40“ und „5/7/5“ gültig, die App lässt derzeit nur Zahlen zu.
   4. Vorschlag der Formmerkmale aus dem Foto, nur als Vorschlag mit Bestätigung; vorher an vorhandenen Fotos messen.
+- [ ] **Heizkörper-Bibliothek** (vorgeschlagen, wartet auf Freigabe): alle Bauarten aus bisherigen Rückläufern, neue kommen von selbst dazu. Ohne Kundenbezug und nur in der Datenbank.
+  - Bewertung kommt aus `HKB_T` im AbSys-Export zurück (TB07 Hersteller, TB08 Modell, TB09 CMID, TB10 Bewertungsfaktor, TB12 Leistung in Watt), Zuordnung über die Gerätenummer.
+  - Der Faktor hängt auch vom HKV-Typ und der Bauhöhe ab. Hochrechnen nur über die Länge und nur bei gleicher CMID, Bauart, Höhe, Tiefe und gleichem HKV-Typ. Nur Kontrollwert für das Büro, maßgeblich bleibt die Bewertung in AbSys.
+  - CMID im Rücklauf (`HKM_CMID`) erst nach einem Testimport.
 - [ ] **Testimport Stufe 5, Wiedermontage mit A** (braucht den AbSys-Rechner). Zu klären: Klappt der Tausch `A12345678` → `12345678`, wenn das A schon im Auftrag steht, und auch, wenn das Büro es erst nach der Montage setzt? Bis dahin bleiben Wiedermontagen ohne A gesperrt (`montage_wieder_frei`); solche mit A im Auftrag hält das Büro an und trägt sie von Hand ein.
 
 ## Grenzen
