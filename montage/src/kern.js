@@ -163,7 +163,7 @@ export function leseStammdaten(xml) {
 }
 
 // ───────────────────────── Barcodes ─────────────────────────
-const QDS = 'Barcode okay (Qundis-Zähler)', EI = 'Barcode okay (EiElectronics)';
+const QDS = 'Barcode okay (Qundis-Zähler)', QGW = 'Barcode okay (Qundis-Gateway)', EI = 'Barcode okay (EiElectronics)';
 const HERST14 = { SON: 'Sontex', WEH: 'Wehrle-Zähler', DWZ: 'Lorenz-Zähler', ZRI: 'Zenner' };
 // Ergebnis: { nr, jahr, a: Attribute für <BARCODE> } oder null
 export function barcode(roh) {
@@ -179,11 +179,11 @@ export function barcode(roh) {
     for (const t of s.split('+')) {
       if (t.length > 1 && t[0] === 'P') a.PRODUCT = t.slice(1);
       if (/^10V.{3}$/.test(t)) a.MANU = t.slice(3); else if (/^5D.{4}$/.test(t)) a.DUEDAY = t.slice(2, 4) + '.' + t.slice(4);
-      else if (/^9D.{4}$/.test(t)) a.YCONFORM = t.slice(2); else if (t.length > 2 && t[0] === 'S') nr = t.slice(1).length === 10 ? t.slice(3) : t.slice(1);
+      else if (/^9D.{4}$/.test(t)) a.YCONFORM = t.slice(2); else if (/^1S.{14}$/.test(t)) nr = t.slice(8); else if (t.length > 2 && t[0] === 'S') nr = t.slice(1).length === 10 ? t.slice(3) : t.slice(1);
     }
     if (!nurZ(nr)) return null;
     const r = { DEVICE: nr }; for (const k of ['MANU', 'PRODUCT', 'DUEDAY', 'YCONFORM']) if (a[k] && a[k] !== 'YY.YY') r[k] = a[k];
-    return { nr, jahr: /^\d{4}$/.test(a.YCONFORM || '') ? a.YCONFORM : '', a: { ...r, STATUS: QDS } };
+    return { nr, jahr: /^\d{4}$/.test(a.YCONFORM || '') ? a.YCONFORM : '', a: { ...r, STATUS: /^GW/.test(a.PRODUCT || '') ? QGW : QDS } };
   }
   const t = s.split(';');
   if (t.length === 6 && /^(EIE|SON)$/.test(t[0]) && nurZ(t[1])) {
@@ -201,10 +201,30 @@ export function barcode(roh) {
   if (e) return { nr: e[1], rwm: true, a: { DEVICE: e[1], MANU: 'EIE', STATUS: EI } };
   return null;
 }
+// Gateways haben 8 oder 16 Stellen (0–9, A–F). In AbSys zählen die letzten 8, die lange Nummer steht daneben.
+export function barcodeGtw(roh) {
+  const s = String(roh || '').trim().toUpperCase();
+  if (/^(70|35)[0-9A-F]{14}$/.test(s)) return { nr: s, a: { DEVICE: s, STATUS: 'Barcode okay (Lobaro Gateway)' } };
+  return barcode(roh) || (/^([0-9A-F]{8}|[0-9A-F]{16})$/.test(s) ? { nr: s, a: { DEVICE: s, STATUS: 'Barcode okay' } } : null);
+}
+export const GTW_PORTALE = [['10', 'Qundis'], ['20', 'Sontex'], ['30', 'Engelmann'], ['40', 'KUGU'], ['60', 'Wehrle'], ['70', 'Baeren']];
+export const portalVon = herst => GTW_PORTALE.find(([, n]) => new RegExp(n, 'i').test(herst || ''))?.[0] || '';
 // Gerätetyp aus dem Scan. Zähler tragen einen Artikelcode, Heizkostenverteiler nur die Nummer (Nummernkreise aus bisherigen Montagen).
 // Ergebnis: passende Katalogeinträge; die App schlägt nur vor, der Monteur bestätigt.
 const ARTIKEL = [[/^WME5011G4311/, /^QDS MK (warm|kalt) Ista 2"/i], [/^WME501[01]G6311/, /^QDS Messkapsel (warm|kalt) Typ: Allmess UP 6000/i], [/^WME5011T1011/, /^QDS APZ.*110 ?mm/i], [/^HMR5000G5[01]20/, /WMZ Kompakt MK 2" Qn 1,5/i], [/^HMR5000G1020/, /WMZ Kompakt 110 ?mm/i], [/^HMR5000G1120/, /WMZ Kompakt (110 ?mm|1,5 Qn 110)/i], [/^HMR500(AG2195|0G2120)/, /WMZ Ultraschal 2,5 Qn 130 ?mm 5,2/i]];
 const KREISE = [[/^(409|415|418|419|780)/, /Q-?Caloric 5/i], [/^(542|543|611)/, /HCA e2/i], [/^100/, /[µμu]on ?2/i]];
+export const istFreieArt = typ => !!STYP_ZU_TYP[typ] && typ !== '1500';
+// Suche im Gerätekatalog über Geräteart, Kürzel, Hersteller, Bezeichnung und Artikelnummer, z. B. „warm 80“
+export function sucheGeraete(katalog, q, typen) {
+  const w = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return katalog.filter(g => { if (typen && !typen(g.typ)) return false; const t = [GERAETE[STYP_ZU_TYP[g.typ]]?.name, STYP_ZU_TYP[g.typ], g.st, g.h, g.n, g.art].join(' ').toLowerCase(); return w.every(x => t.includes(x)); });
+}
+// Raumsuche: Kürzel genau, dann Wortanfang, dann Teilwort
+export function sucheRaum(raeume, q) {
+  const s = String(q || '').trim().toLowerCase(); if (!s) return raeume.filter(r => r[0] !== '?');
+  const rang = ([c, t]) => { const k = c.toLowerCase(), n = (t || '').toLowerCase(); return k === s ? 0 : n.startsWith(s) ? 1 : k.startsWith(s) ? 2 : n.split(/[\s-]+/).some(x => x.startsWith(s)) ? 3 : n.includes(s) ? 4 : 9; };
+  return raeume.map(r => [rang(r), r]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
 export function erkenneTyp(roh, typ, katalog, gelernt = {}) {
   const b = barcode(roh); if (!b || !katalog) return [];
   const da = katalog.filter(g => g.typ === String(typ)), code = b.a.PRODUCT, merk = code && da.find(g => g.key === gelernt[code + '|' + typ]);
@@ -218,6 +238,7 @@ const barcodeEl = (roh, immer) => { if (!roh) return immer ? [el('BARCODE')] : [
 // Aufbau der Eingaben („erf“), alles optional:
 //   memo                      Bemerkung zum Auftrag (MEMOA)
 //   ne[NE] = { name, tele, lage, code, memo, stat, datum, tm:[{date,code,memo}], neu, geraete:[Gerät] }
+//   gtw = [{ nr, name, herst, key, artNr, portal, raum, lage, standort, einbau, vorhanden, ohneDatum, fotos, … }]
 //   Gerät  = { art:'bestand'|'alt'|'neu'|'rwm', id (nur bestand), status, datum, code, memo, … , fotos:[{f,d}], zt:{…}, hk:{…} }
 const f1 = (g, i) => (g.fotos || [])[i] || { f: '', d: '' };
 const fotoEl = (g, zwei = 'wennDa') => {
@@ -246,6 +267,7 @@ const antwort = (k, g) => { for (const [t, w] of [['ANTWORTM', mehrzeilig(g.antw
 const memoText = g => [g.leer && +g.status === 1 ? 'Vorher kein Gerät vorhanden, Platzhalter ersetzt' : '', g.fort && +g.status === 2 ? 'Gerät nicht mehr vorhanden, vor Ort geprüft' + (String(g.id || '').includes('#') ? '' : '. Kein Ausbaustand, Verbrauch schätzen') : '', g.nrIst ? 'Tatsächliche Gerätenummer: ' + kurzNr(g.nrIst) : '', +g.status === 5 && g.warum ? 'Nicht möglich: ' + g.warum : '', !g.fort && g.ohneStand && !g.stand && +g.status < 3 ? 'Ohne Ausbaustand: ' + g.ohneStand + '. Verbrauch schätzen' : '', g.wieder ? 'Altgerät wieder montiert' : '', mehrzeilig(g.memo)].filter(Boolean).join('\n');
 // Testimport 25.12.2026: AbSys zeigt einen Hinweis am Gerät nur bei STATUS 5 an, bei STATUS 0 geht er verloren.
 // Das Gerät bleibt damit offen und kommt im nächsten Auftrag wieder mit.
+const vorhandenText = g => ['Vorhanden, nur aufgenommen' + ({ 1: ' (unser Gerät)', 0: ' (Fremdgerät)' }[g.eigen] || '') + (g.ohneDatum ? ', Einbaudatum unbekannt' : ''), mehrzeilig(g.memo)].filter(Boolean).join('\n');
 const NICHT_DA = { N001: 'Nicht angetroffen', N002: 'Zugang verweigert' };
 function nichtErledigt(k, n, mita) {
   const nr = (n.tm || []).findIndex(t => t && t.date === n.datum) + 1;
@@ -288,7 +310,7 @@ function bestandRwm(k, g, ne, mita) {
 function neuesGeraet(g, ne, mita, rwmAlsMeter) {
   const id = [ne, g.typ, g.nr].join('-');
   // Stand der bisherigen App ab 9.02: neue Rauchmelder mit STATUS 1 (bis 8.92 war es 0)
-  if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g, ne, mita, '1');
+  if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g.vorhanden ? { ...g, memo: vorhandenText(g), einbau: g.ohneDatum ? '' : g.einbau } : g, ne, mita, '1');
   const o = { ...g, ne, mita, memo: memoText(g), status: String(g.status ?? 1), hz: g.herstLeer ? '' : g.name, hh: g.herstLeer ? '' : g.herst };
   if (g.art === 'neu') return { t: 'AA_NEW_METER', a: { ID: id }, c: [...liste({ ...o, stand: g.stand || '0.000' }, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'EINBAU:einbau', 'FAKTOR:_', 'EINBAU_STD:stand', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl(g), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk && !g.hkGleich ? [hkmEl(g.hk, id)] : [])] };
   const s = +o.status;
@@ -297,6 +319,13 @@ function neuesGeraet(g, ne, mita, rwmAlsMeter) {
   const b = f1(g, 1);
   return { t: 'AA_METER', a: { ID: id }, c: [...liste(o, 'NR:nr', 'NE:ne', 'TYP:typ', 'STYP:styp', 'SORTNR:sortnr', 'RAUM:raum', 'ZI:zi', 'AUSBAU:ausbau', 'FAKTOR:_', 'AUSBAU_STD:stand', 'AUSBAU_GRD:grund', 'DESCM:name', 'HNAME:herst', 'EJAHR:ejahr', 'HINW:hinw', 'HERSTH:hh', 'HERSTZ:hz', 'MITA_NR:mita', 'MITA_DATE:datum', 'MITA_CODE:code', 'MITA_MEMO:memo', 'STATUS:status', 'RECIDZ:key', 'MODUL_NR:modul'), ...fotoEl({ fotos: [f1(g, 0)] }), ...liste(o, 'STICHTAG_VALUE:stichWert', 'STICHTAG_DATE:stichDatum'), ...(b.f ? [el('MITA_IMG_FILE2', b.f), el('MITA_IMG_DATE2', b.d)] : []), ...barcodeEl(g.barcode), ...wmzEl(g), ...(g.hk && !g.hkGleich ? [hkmEl(g.hk, id)] : []), ...(tauscht(s) && g.zt ? [ztMeter(g, g.zt, ne, mita)] : [])] };
 }
+
+// Gateways hängen am Auftrag, nicht an einer Nutzeinheit. Felder und Reihenfolge wie in der bisherigen App.
+const GTW_FELDER = ['GTW_NR:kurz', 'GTW_NR_LONG:lang', 'TYP:typ', 'RAUM:raum', 'LAGE:lage', 'STANDORT:standort', 'EINBAU:einbau', 'AUSBAU:_', 'PORTAL:portal', 'HERSTH:herst', 'HERSTZ:name', 'RECIDZ:key', 'ARTIKEL:artNr', 'DESC:name', 'MEMO:memo'];
+const gtwEl = (g, mita) => {
+  const kurz = g.nr.slice(-8), b = g.barcode && barcodeGtw(g.barcode), o = { ...g, kurz, lang: g.nr.length === 16 ? g.nr : '', typ: '3000', einbau: g.ohneDatum ? '' : g.einbau, memo: g.vorhanden ? vorhandenText(g) : mehrzeilig(g.memo) };
+  return { t: 'AA_GTW_NEW', a: { ID: '3000-' + kurz }, c: [...liste(o, ...GTW_FELDER), ...(g.barcode ? [el('BARCODE', g.barcode, b ? b.a : {})] : []), ...liste({ mita, datum: g.datum, st: '1', i1: f1(g, 0).f, d1: f1(g, 0).d, i2: f1(g, 1).f, d2: f1(g, 1).d }, 'MITA_NR:mita', 'MITA_DATE:datum', 'STATUS:st', 'GTW_IMAGE1:i1', 'GTW_IMAGE1_DATE:d1', 'GTW_IMAGE2:i2', 'GTW_IMAGE2_DATE:d2')] };
+};
 
 const NE_NEU = ['NE_NE', 'STREET', 'LAGE', 'NE_EXT', 'NU_NR', 'NU_NAME', 'NU_TELE', 'EMADRS', 'MITA_NR', 'MITA_DATE', 'MITA_CODE', 'MITA_MEMO', 'MITA_STAT', 'SIG_DATA', 'SIG_DATE', 'SIG_NAME', 'SIG_OPT', 'APPDATA', 'FLAG1', 'FLAG2', 'SIG_DATA_MITA', 'APP_DATA_MITA', 'SIG_DATE_MITA'];
 
@@ -336,6 +365,8 @@ export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), d
       for (let i = 0; i < 5; i++) { const t = n.tm[i] || {}, p = 'TM' + (i + 1); k.c.push({ t: p, a: {}, c: [el(p + '_DATE', t.date), el(p + '_CODE', t.code), el(p + '_MEMO', mehrzeilig(t.memo))] }); }
     }
   }
+  // Ein Teilabschluss enthält keine Gateways, sie gehen mit dem Rest mit (wie bisher)
+  if (!teil && erf.gtw?.length) { let l = kind(w, 'AA_GTW_LIST'); if (!l) w.c.push(l = { t: 'AA_GTW_LIST', a: {}, c: [] }); l.c.push(...erf.gtw.map(g => gtwEl(g, mitaNr))); }
   if (teil) {
     const fertig = x => +(erf.ne?.[x.a.ID]?.stat || 0) > 0;
     w.c = w.c.filter(x => typeof x !== 'object' || !(x.t === 'HZT_KEY' || x.t === 'AA_GTW_LIST' || (x.t === 'AA_NE' && !fertig(x))));
@@ -379,6 +410,31 @@ export function pruefeAufmass(hk) {
   if (!hatFoto(h.fotos)) f.push('Foto vom Heizkörper fehlt.');
   return f;
 }
+const UNBEKANNT = '?';
+// Raum „Unbekannt“ nur mit Begründung, das Büro sieht nach
+function pruefeRaum(o, was, f, b) {
+  if (!String(o.raum || '').trim()) f.push('Raum fehlt' + was + '.');
+  else if (o.raum === UNBEKANNT) { if (!(o.raumGrund || '').trim()) f.push('Raum „Unbekannt“' + was + ': Bitte kurz begründen.'); else b.push({ art: 'raum', text: 'Raum unbekannt' + was + ': ' + o.raumGrund.trim() }); }
+}
+// Steht ein Gateway oder Repeater in der Materialliste?
+export const gatewayGeplant = auftrag => (auftrag.material || []).filter(m => m.TYP === '3000' || m.STYP === 'GTW' || /gateway/i.test(m.ZA_DESC || ''));
+export function pruefeGtw(auftrag, erf, g) {
+  const f = [], b = [], nr = g.nr || '', kurz = nr.slice(-8);
+  if (!nr) f.push('Gerätenummer fehlt.');
+  else if (!/^([0-9A-F]{8}|[0-9A-F]{16})$/.test(nr)) f.push('Die Nummer muss 8 oder 16 Stellen haben (Ziffern und A bis F).');
+  else if ((erf.gtw || []).some(x => x !== g && x.uid !== g.uid && (x.nr || '').slice(-8) === kurz)) f.push('Gateway ' + kurz + ' ist schon erfasst.');
+  if (nr && !g.barcode && !g.tippGrund) f.push('Nummer eingetippt: Bitte scannen oder den Grund wählen.');
+  if (!g.name) f.push('Gerätetyp fehlt.'); else if (g.typErkannt) f.push('Erkannten Gerätetyp bitte bestätigen.');
+  if (!g.portal) f.push('Portal fehlt.');
+  pruefeRaum(g, '', f, b);
+  if (!(g.lage || '').trim()) f.push('Lage fehlt.');
+  if (!(g.standort || '').trim()) f.push('Standort fehlt.');
+  if (!(g.vorhanden && g.ohneDatum) && !istDatum(g.einbau)) f.push('Einbaudatum fehlt.' + (g.vorhanden ? ' Ist es nicht bekannt, bitte ankreuzen.' : ''));
+  if (!hatFoto(g.fotos)) f.push('Foto vom Gateway fehlt.');
+  // Bis ein Testimport bestätigt ist, soll niemand unbemerkt ein Gateway nach AbSys geben
+  b.push({ art: 'gateway', text: 'Gateway ' + kurz + (g.vorhanden ? ' aufgenommen' : ' eingebaut') + '. Nach dem Import bitte in AbSys nachsehen, ob es angekommen ist' });
+  return { fehler: f, hinweise: [], buero: b };
+}
 export function pruefeGeraet(auftrag, erf, nr, g) {
   const f = [], h = [], b = [], s = +g.status, einbauNeu = g.art === 'neu' || g.art === 'rwm';
   const original = g.art === 'bestand' ? auftrag.ne.find(n => n.id === nr)?.geraete.find(x => x.id === g.id) : null;
@@ -419,17 +475,25 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
     }
     if (s === 5) { if (!g.warum) f.push('Warum war kein Tausch möglich? Bitte den Grund wählen.'); else if (g.warum === 'Anderer Grund' && !(g.memo || '').trim()) f.push('Bitte den anderen Grund als Bemerkung beschreiben.'); if (!hatFoto(g.fotos)) f.push('Foto als Beleg fehlt (nicht möglich).'); }
   }
+  if (g.art === 'alt' || !neu && g.raum != null && g.raum !== original?.RAUM) pruefeRaum(g, neu ? ' beim alten Gerät' : '', f, b);
   if (neu) {
-    if (nrLeer(neu.nr)) f.push('Gerätenummer des neuen Geräts fehlt.');
+    if (nrLeer(neu.nr)) f.push(g.vorhanden ? 'Gerätenummer fehlt.' : 'Gerätenummer des neuen Geräts fehlt.');
     else {
       if (neu.nr.length > (rwm ? 12 : 9)) f.push('Gerätenummer darf höchstens ' + (rwm ? 12 : 9) + ' Stellen haben.');
       if (!wieder && !neu.barcode && !neu.tippGrund) f.push('Nummer eingetippt: Bitte scannen oder den Grund wählen.');
     }
-    if (!istDatum(neu.einbau)) f.push('Einbaudatum fehlt.');
+    if (g.vorhanden) {
+      if (g.eigen !== '1' && g.eigen !== '0') f.push('Bitte angeben: unser Gerät oder Fremdgerät.');
+      if (!/^20\d\d$/.test(g.bis || '')) f.push('Austauschjahr fehlt. Es steht meist auf dem Gerät.');
+      if (g.ohneDatum) b.push({ art: 'ohneDatum', text: 'Einbaudatum unbekannt, Austausch bis ' + (g.bis || '?') });
+      else if (istDatum(g.einbau) && +datumIso(g.einbau).replace(/-/g, '') > +datumIso(datum(new Date())).replace(/-/g, '')) f.push('Das Einbaudatum liegt in der Zukunft.');
+    }
+    if (!(g.vorhanden && g.ohneDatum) && !istDatum(neu.einbau)) f.push('Einbaudatum fehlt.' + (g.vorhanden ? ' Ist es nicht bekannt, bitte ankreuzen.' : ''));
+    pruefeRaum(neu, '', f, b);
     if (!neu.name && !neu.artNr) f.push('Gerätetyp des neuen Geräts fehlt.'); else if (neu.typErkannt) f.push('Erkannten Gerätetyp bitte bestätigen.');
     if (!rwm) std(neu.stand, 'Einbaustand');
     if (!rwm && !neu.ejahr) h.push('Eichjahr des neuen Geräts fehlt.');
-    if (!hatFoto(neu.fotos)) f.push(wieder ? 'Foto vom wieder montierten Gerät fehlt.' : 'Foto vom neuen Gerät mit Nummer fehlt.');
+    if (!hatFoto(neu.fotos)) f.push(wieder ? 'Foto vom wieder montierten Gerät fehlt.' : g.vorhanden ? 'Foto vom Rauchmelder mit Nummer fehlt.' : 'Foto vom neuen Gerät mit Nummer fehlt.');
     if (typ === '200' && !wieder) { if (!+(neu.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     const plan = (auftrag.material || []).filter(m => m.ZE_KEY && m.TYP === typ);
     if (!wieder && plan.length && neu.key && !plan.some(m => m.ZE_KEY === neu.key)) { if (!(neu.abwGrund || '').trim()) f.push('Anderes Gerät als geplant: Bitte den Grund angeben.'); b.push({ art: 'geplant', text: 'Anderes Gerät als geplant: ' + neu.name + (neu.abwGrund ? ' (' + neu.abwGrund.trim() + ')' : '') }); }
@@ -471,7 +535,7 @@ export function pruefeNe(auftrag, erf, nr) {
   const zeilen = arten.map(t => ({ typ: t, name: GERAETE[stypVon(t)]?.name || t, vor: vor[t] || 0, nach: nach[t] || 0 }));
   if (n) for (const z of zeilen) {
     if (z.vor !== z.nach && !(zuwachsOk && z.nach > z.vor)) b.push({ art: 'bestand', text: z.name + ': vorher ' + z.vor + ', nachher ' + z.nach });
-    const nichtMoeglich = l.filter(g => typVon(g) === z.typ && +g.status === 5).length, ohneVor = l.filter(g => typVon(g) === z.typ && (g.art === 'neu' || g.art === 'rwm')).length;
+    const nichtMoeglich = l.filter(g => typVon(g) === z.typ && +g.status === 5).length, ohneVor = l.filter(g => typVon(g) === z.typ && (g.art === 'neu' || g.art === 'rwm' && !g.vorhanden)).length;
     // Neue Geräte ohne Vorgänger: erst klären, was mit jedem alten Gerät derselben Art ist
     if (ohneVor) { const ungeklaert = n.geraete.filter(x => x.TYP === z.typ && +x.STATUS !== 2 && !l.some(g => g.id === x.id && g.ok)); if (ungeklaert.length) f.push('Neue ' + z.name + ' ohne Vorgänger eingebaut. Bitte zuerst angeben, was mit den alten ist: ' + ungeklaert.map(x => istPlatzhalter(x.NR) ? 'Platzhalter ' + kurzNr(x.NR).replace('#', '') : kurzNr(x.NR)).join(', ')); }
     if (nichtMoeglich && ohneVor) b.push({ art: 'vorgaenger', text: ohneVor + ' neue ' + z.name + ' ohne Vorgänger, ' + nichtMoeglich + ' alte als „nicht möglich“ gemeldet' });
@@ -480,8 +544,9 @@ export function pruefeNe(auftrag, erf, nr) {
 }
 
 // Alle Befunde eines Rückläufers für das Büro: [{ ne, nr, art, text }]
-export function pruefeAuftrag(auftrag, erf, nurNe) {
+export function pruefeAuftrag(auftrag, erf, nurNe, ohneGtw) {
   const r = [];
+  if (!ohneGtw) for (const g of erf.gtw || []) pruefeGtw(auftrag, erf, g).buero.forEach(x => r.push({ ne: '', nr: g.nr.slice(-8), ...x }));
   for (const [nr, n] of Object.entries(erf.ne || {})) {
     if (nurNe && !nurNe.includes(nr)) continue;
     pruefeNe(auftrag, erf, nr).buero.forEach(x => r.push({ ne: nr, nr: '', ...x }));
@@ -503,5 +568,5 @@ function vergeben(auftrag, erf, ausser) {
   return r;
 }
 
-export const leer = () => ({ memo: '', ne: {} });
+export const leer = () => ({ memo: '', ne: {}, gtw: [] });
 export const stypVon = typ => STYP_ZU_TYP[String(typ)] || '';

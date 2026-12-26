@@ -94,6 +94,7 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   const p = await (await b.newContext({ ...devices['Pixel 7'], locale: 'de-DE' })).newPage(), fehler = []; p.setDefaultTimeout(6000); p.on('pageerror', e => fehler.push(e.message));
   const tipp = s => p.locator(s).first().click(), f = n => p.locator(`#app [data-f="${n}"]`), png = readFileSync(D + 'icon-512.png');
   const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); };
+  const raum = async (pfad, q, c) => { await p.locator(`[data-raum="${pfad}"]`).fill(q); await p.locator(`.vor:visible [data-c="${c}"]`).click(); };
   await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('[data-t=einst]'); await f('monteurNr').fill('99'); await tipp('[data-t=zurueck]');
   // Beispielauftrag ohne Geräte als Neuaufnahme
   const xml = DEMO_AUFTRAG.replace(/<AA_METER ID[\s\S]*?<\/AA_METER>\n?/g, '').replace('<TYP>2<', '<TYP>9<').replaceAll('A-2026-9001', 'A-2026-9002').replace(/(<NU_NAME>)[^<]*/, '$1').replace(/(<LAGE>)[^<]*/, '$1');
@@ -111,9 +112,9 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   await tipp('[data-t=dazu][data-art=alt]'); await f('typ').selectOption('200'); await p.locator('[data-f=status][value="4"]').check(); await tipp('[data-t=geraetFertig]'); assert.match(await p.locator('#pruef').innerText(), /Heizung oder Warmwasser/); await p.locator('[data-f=hzww][value="1"]').check(); await p.locator('[data-f=bauart][value="1"]').check(); assert.doesNotMatch(await p.locator('#pruef').innerText(), /Heizung oder Warmwasser|Kompakt/); await tipp('[data-t=verwerfen]'); await tipp('[data-t=ja]');
   // Kaltwasserzähler: nur Einbau, kein Ausbau
   await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('400'); assert.equal(await f('ausbau').count(), 0); assert.equal(await f('stand').count(), 1); assert.equal(await p.getByText('Ausbau', { exact: true }).count(), 0);
-  await p.evaluate(() => MPS_TEST.scan('0780945171')); await tipp('.waehle'); await p.locator('.kz').first().click(); await f('stand').fill('0,125'); await f('raum').selectOption({ index: 1 }); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('78094517').first().waitFor();
+  await p.evaluate(() => MPS_TEST.scan('0780945171')); await tipp('.waehle'); await p.locator('.kz').first().click(); await f('stand').fill('0,125'); await raum('raum', 'bad', 'BA'); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos'); await tipp('[data-t=geraetFertig]'); await p.getByText('78094517').first().waitFor();
   // Heizkostenverteiler: Aufmaß Pflicht, kein Stichtagswert
-  await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('100'); assert.equal(await f('stichWert').count(), 0); await f('nr').fill('8802'); await f('tippGrund').selectOption({ index: 1 }); await tipp('.waehle'); await p.locator('.kz').first().click(); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos');
+  await tipp('[data-t=dazu][data-art=neu]'); await f('typ').selectOption('100'); assert.equal(await f('stichWert').count(), 0); await raum('raum', 'wo', 'WO'); await f('nr').fill('8802'); await f('tippGrund').selectOption({ index: 1 }); await tipp('.waehle'); await p.locator('.kz').first().click(); if (await f('abwGrund').count()) await f('abwGrund').fill('Neubau'); await mach('fotos');
   await tipp('[data-t=geraetFertig]'); assert.match(await p.locator('#pruef').innerText(), /Aufmaß fehlt/);
   await f('hk.grp').selectOption('5'); await p.locator('span:text-is("Anzahl Glieder")').waitFor(); await f('hk.art').fill('GR'); await f('hk.lang').fill('10'); await f('hk.hoch').fill('600'); await f('hk.tief').fill('110'); await f('hk.gw').selectOption('50'); await f('hk.h').fill('500').catch(() => {}); await mach('hk.fotos');
   await tipp('[data-t=geraetFertig]'); await p.getByText('8802').first().waitFor({ timeout: 3000 }); assert.equal(await p.locator('#pruef').count(), 0, await p.locator('#pruef').innerText().catch(() => ''));
@@ -121,4 +122,35 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
   assert.match(r.datei, /^ZTN-A-2026-9002_/); assert.match(r.xml, /<NU_NAME>Frau Neu</); assert.match(r.xml, /<LAGE>EG LI</); assert.equal(r.xml.match(/<AA_NEW_METER ID=/g).length, 2); assert.doesNotMatch(r.xml, /<AA_METER ID=|AUSBAU>\d|AA_ZT_METER ID=/); assert.match(r.xml, /<EINBAU_STD>0\.125</); assert.match(r.xml, /<HKM_ART>GR</); assert.ok(!r.pruefung.some(x => x.art === 'bestand'), JSON.stringify(r.pruefung));
   assert.deepEqual(fehler, []);
+});
+
+test('Raumsuche, Rauchmelder aufnehmen, Gerätesuche über alle Arten, Gateway', async t => {
+  const srv = http.createServer((q, a) => { const f = D + (q.url.split('?')[0].slice(1) || 'index.html'); if (!existsSync(f)) { a.writeHead(404); return a.end(); } a.writeHead(200, { 'content-type': TYP[f.split('.').pop()] }); a.end(readFileSync(f)); }).listen(0);
+  const b = await chromium.launch(); t.after(async () => { await b.close(); srv.closeAllConnections(); srv.close(); });
+  const p = await (await b.newContext({ ...devices['Pixel 7'], locale: 'de-DE' })).newPage(), fehler = []; p.setDefaultTimeout(6000); p.on('pageerror', e => fehler.push(e.message));
+  const tipp = s => p.locator(s).first().click(), f = n => p.locator(`#app [data-f="${n}"]`), png = readFileSync(D + 'icon-512.png'), R = p.locator('[data-raum="raum"]'), sagt = async re => assert.match(await p.locator('#pruef').innerText(), re), foto = async n => { if (bild) await p.screenshot({ path: `${bild}/p1-${n}.png` }); };
+  const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); };
+  await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('[data-t=einst]'); await f('monteurNr').fill('99'); await tipp('[data-t=zurueck]');
+  const xml = DEMO_AUFTRAG.replace(/<AA_METER ID[\s\S]*?<\/AA_METER>\n?/g, '').replace(/<AA_NE ID="000[23]"[\s\S]*?<\/AA_NE>\n?/g, '').replace('<TYP>2<', '<TYP>9<').replaceAll('A-2026-9001', 'A-2026-9003').replace(/<ZA_DESC>Wohnungszähler kalt[^<]*/, '<ZA_DESC>Q Gateway');
+  await p.locator('input[type=file][accept*=xml]').first().setInputFiles({ name: 'ZTN-A-2026-9003.XML', mimeType: 'text/xml', buffer: Buffer.from(xml) });
+  await p.locator('.karte', { hasText: 'A-2026-9003' }).click(); await tipp('[data-ne="0001"]');
+  // Neues Gerät: Vorauswahl Heizkostenverteiler, Suche findet Art und Typ zusammen
+  await tipp('[data-t=dazu][data-art=neu]'); assert.equal(await f('typ').inputValue(), '100'); await tipp('.waehle'); await p.locator('[data-katsuche]').fill('warm 80'); assert.equal(await p.locator('.kz').count(), 1); await foto('suche'); await tipp('.kz'); assert.equal(await f('typ').inputValue(), '300'); assert.match(await p.locator('.waehle').innerText(), /warm 80/);
+  // Raum: Kürzel, Teilwort, Unsinn, Unbekannt
+  await R.fill('ba'); await foto('raum'); await tipp('.vor:visible [data-c="BA"]'); assert.equal(await R.inputValue(), 'Bad (BA)'); await R.fill('ku'); await R.press('Enter'); assert.equal(await R.inputValue(), 'Küche (KU)');
+  await R.fill('wohn'); await f('stand').focus(); assert.equal(await R.inputValue(), 'Wohnzimmer (WO)'); await R.fill('xyz'); await f('stand').focus(); assert.equal(await R.inputValue(), 'Wohnzimmer (WO)');
+  await R.fill('unb'); await tipp('.vor:visible [data-c="?"]'); await tipp('[data-t=geraetFertig]'); await sagt(/begründen/); await f('raumGrund').fill('Schacht ohne Bezeichnung'); await f('raumGrund').blur(); await sagt(/Raum unbekannt: Schacht/); await R.fill('BA'); await R.press('Enter'); assert.equal(await f('raumGrund').count(), 0); await tipp('[data-t=verwerfen]'); await tipp('[data-t=ja]');
+  // Vorhandener Rauchmelder, fremd, Einbaudatum unbekannt
+  await tipp('[data-t=dazu][data-da]'); await f('nr').fill('7700001'); await f('tippGrund').selectOption({ index: 1 }); await tipp('.waehle'); await p.locator('[data-katsuche]').fill('fremd'); await tipp('.kz'); assert.ok(await p.locator('[data-f=eigen][value="0"]').isChecked());
+  await R.fill('flur'); await R.press('Enter'); await tipp('[data-t=geraetFertig]'); await sagt(/Austauschjahr fehlt/); await sagt(/Einbaudatum fehlt/); await f('ohneDatum').check(); await f('bis').fill('2031'); await mach('fotos'); await foto('rwm'); await tipp('[data-t=geraetFertig]'); await p.getByText('Vor Ort aufgenommen').waitFor();
+  // Der schon benutzte Raum steht beim nächsten Gerät oben
+  await tipp('[data-t=dazu][data-da]'); await R.click(); assert.equal(await p.locator('.vor:visible button').first().getAttribute('data-c'), 'FL'); await tipp('.vor:visible button'); await tipp('[data-t=zurueck]'); await tipp('[data-t=neFertig]');
+  // Gateway fehlt laut Materialliste: Erinnerung beim Abschluss
+  await tipp('[data-t=abschluss]'); await p.getByText('Gateway noch nicht erfasst.').waitFor(); await tipp('[data-t=zurueck]');
+  await tipp('[data-t=gtwNeu]'); await p.evaluate(() => MPS_TEST.scan('70B3D50000A1B2C3')); assert.equal(await f('nr').inputValue(), '70B3D50000A1B2C3'); await tipp('.waehle'); await tipp('.kz'); assert.equal(await f('portal').inputValue(), '10'); await R.fill('ar'); await R.press('Enter'); await tipp('[data-t=gtwFertig]'); await sagt(/Lage fehlt/); await f('lage').fill('EG'); await mach('fotos'); await foto('gateway'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await tipp('[data-t=gtwFertig]'); await p.locator('.ger', { hasText: '70B3D50000A1B2C3' }).waitFor(); await foto('auftrag');
+  await tipp('[data-t=abschluss]'); assert.equal(await p.getByText('Gateway noch nicht erfasst.').count(), 0); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
+  const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
+  assert.match(r.xml, /<AA_RWM_NEW ID="0001-1500-000007700001">[\s\S]*<EINBAU\/>[\s\S]*<ATYEAR>2031</); assert.match(r.xml, /Vorhanden, nur aufgenommen \(Fremdgerät\), Einbaudatum unbekannt/);
+  assert.match(r.xml, /<AA_GTW_LIST><AA_GTW_NEW ID="3000-00A1B2C3"><GTW_NR>00A1B2C3<\/GTW_NR><GTW_NR_LONG>70B3D50000A1B2C3</); assert.equal(r.fotos.length, 2); assert.equal(r.fotos.filter(x => /-GTW-/.test(x)).length, 1); assert.equal(r.erf.gtw.length, 1);
+  assert.deepEqual(r.pruefung.map(x => x.art).sort(), ['gateway', 'ohneDatum']); assert.deepEqual(fehler, []);
 });

@@ -45,13 +45,16 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 6. **Server-Skript:** `montage-ausgang.ps1` neben `absys-sync.ps1` legen, zuerst mit `-Test` starten. Der Test zeigt auch, in welchem Ordner die Fotos der bisherigen App liegen. Ohne Angabe nimmt das Skript den Ordner `Bilder` neben `Import` (`X:\AbSysApp\Bilder`), sonst in `absys-sync.json` als `"foto_ordner"` eintragen. Ist der Ordner nicht erreichbar, übergibt es nichts. Danach als geplante Aufgabe einrichten, z. B. alle 5 Minuten. Ohne aufgehendes Fenster startet es über `still.vbs`: Programm `wscript.exe`, Argumente `"C:\AbSys\still.vbs" "C:\AbSys\montage-ausgang.ps1"`. Solange AbSys nicht selbst einliest, räumt das Skript den Importordner auf: XML nach `Data`, sobald das Büro „In AbSys eingelesen“ bestätigt hat, Fotos der bisherigen App nach `Bilder`, Save-Dateien nach `Save Data`.
 7. **Probelauf:** Einen Auftrag komplett mit der App bearbeiten und in AbSys einlesen, bevor die alte App abgeschaltet wird. Denselben Auftrag nicht in beiden Apps bearbeiten.
 
+## Räume, Geräte ohne Vorgänger, Gateway
+
+- Räume werden getippt (Name oder Kürzel) und aus Vorschlägen gewählt, Räume der Nutzeinheit stehen oben. „Unbekannt“ (`?`) braucht eine Begründung und geht zur Freigabe.
+- Neue und alte Geräte starten mit Heizkostenverteiler. Die Suche beim Gerätetyp findet Geräteart und Typ zusammen („warm 80“) und stellt die Art um.
+- Vorhandener Rauchmelder: eigener Knopf. Im Rücklauf ein `AA_RWM_NEW` mit der Bemerkung „Vorhanden, nur aufgenommen“, bei unbekanntem Einbaudatum bleibt `EINBAU` leer.
+- Gateway: am Auftrag, nicht an einer Nutzeinheit (`AA_GTW_LIST`/`AA_GTW_NEW`, Aufbau wie in der bisherigen App 9.02, Portal ist Pflicht). Ein Teil-Rücklauf enthält keine Gateways, sie gehen mit dem letzten Teil mit. Bis ein Testimport bestätigt ist, hält das Büro jeden Rücklauf mit Gateway an.
+
 ## Offen, später umsetzen
 
-- [ ] **Räume mit Volltextsuche** (wartet auf Freigabe nach den laufenden Tests). Statt der langen Auswahlliste ein Tippfeld mit Vorschlägen wie bei der Lage: findet Kürzel und Namen, z. B. „bad“ oder „BD“. Gilt überall, wo ein Raum gewählt wird: altes Gerät, neues Gerät, Rauchmelder, Wiedermontage, Dokumentation.
-- [ ] **Geräteart bei neuen und alten Geräten** (wartet auf Freigabe): Vorauswahl Heizkostenverteiler statt Kaltwasserzähler, dazu ein Tippfeld mit Vorschlägen, z. B. „warm“ oder „HKV“, das Geräteart und Gerätetyp in einem Schritt findet.
-- [ ] **Vorhandenen Rauchmelder aufnehmen** (wartet auf Freigabe): eigener Knopf neben „Rauchmelder einbauen“, Angabe „unser Gerät“ oder „Fremdgerät“, Gerätetyp aus dem Katalog (auch Fremdgeräte), tatsächliches Einbaudatum oder „unbekannt“, Austauschjahr, Foto. In der Bemerkung steht „Vorhanden, nur aufgenommen“, damit das Büro es von einer Montage unterscheidet.
-- [ ] **Gateway einbauen oder aufnehmen** (wartet auf Freigabe): auf Auftragsebene, nicht in einer Nutzeinheit. Nummer per Scan, Gerätetyp aus dem Katalog, Raum, Lage, Standort, Einbaudatum, Bemerkung, zwei Fotos. Steht ein Gateway in der Materialliste, erinnert die App beim Abschluss daran. Es gibt keinen echten Rücklauf mit Gateway, daher vor dem Einsatz ein Testimport.
-- [ ] **Raum „Unbekannt“** (vorgeschlagen, noch nicht bestätigt): nur mit Begründung, geht zur Freigabe.
+- [ ] **Testimport Gateway und vorhandener Rauchmelder ohne Einbaudatum** in der Testliegenschaft, vor dem echten Einsatz.
 - [ ] **Heizkörper-Aufmaß schneller und sicherer** (Punkte 1 bis 3 vom Auftraggeber gewünscht, Bau wartet auf Freigabe):
   1. Übernahme aus bereits aufgenommenen Heizkörpern des Auftrags: „Gleicher Heizkörper“ (alle Maße) oder „Gleiche Bauart, andere Länge“ (Baulänge leer). Heutiger Knopf übernimmt nur den letzten.
   2. Formmerkmale als Bildauswahl je Heizkörpergruppe, nach der Erfassungsanleitung von Visual Therm. Das PDF selbst und seine Bilder nicht ins Repo (öffentlich), Formen als eigene Skizzen.

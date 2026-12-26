@@ -50,8 +50,8 @@ ${ne('0003', '1. OG', 'Frau Probe', '', [['200', '000005531', 'FL', 'Wärmezähl
 const g = (key, typ, n, art = '') => ({ key, h: 'Musterwerk', n, typ, st: '', art, funk: 1 });
 export const DEMO_STAMM = {
   stand: 'Beispiel', beispiel: true,
-  raum: [['AR', 'Abstellraum'], ['BA', 'Bad'], ['FL', 'Flur'], ['KU', 'Küche'], ['KI', 'Kinderzimmer'], ['SZ', 'Schlafzimmer'], ['WO', 'Wohnzimmer']],
+  raum: [['AR', 'Abstellraum'], ['BA', 'Bad'], ['FL', 'Flur'], ['KU', 'Küche'], ['KI', 'Kinderzimmer'], ['SZ', 'Schlafzimmer'], ['WO', 'Wohnzimmer'], ['?', 'Unbekannt']],
   lage: [['EG', 'Erdgeschoss'], ['1. OG', '1. Obergeschoss']],
   codeNe: [['N001', 'Nicht angetroffen'], ['N003', 'Arbeiten ausgeführt']], codeMe: [['M001', 'Zähler nicht zugänglich'], ['M003', 'Absperrventil defekt']], codeRm: [['R1', 'In Ordnung']],
-  geraete: [g('DEMO-KWZ-80', '400', 'Wohnungszähler kalt 80 mm'), g('DEMO-KWZ-110', '400', 'Wohnungszähler kalt 110 mm'), g('DEMO-WWZ-80', '300', 'Wohnungszähler warm 80 mm'), g('DEMO-HKV', '100', 'Heizkostenverteiler Funk'), g('DEMO-WMZ', '200', 'Kompakt-Wärmezähler 1,5'), g('DEMO-RWM', '1500', 'Rauchmelder Funk')],
+  geraete: [g('DEMO-KWZ-80', '400', 'Wohnungszähler kalt 80 mm'), g('DEMO-KWZ-110', '400', 'Wohnungszähler kalt 110 mm'), g('DEMO-WWZ-80', '300', 'Wohnungszähler warm 80 mm'), g('DEMO-HKV', '100', 'Heizkostenverteiler Funk'), g('DEMO-WMZ', '200', 'Kompakt-Wärmezähler 1,5'), g('DEMO-RWM', '1500', 'Rauchmelder Funk', '1-1'), g('DEMO-FREMD', '1500', 'Fremd Rauchmelder', '1-2'), g('DEMO-GTW', '3000', 'Qundis Beispiel-Gateway', '9-1')],
 };

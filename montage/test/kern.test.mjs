@@ -111,3 +111,21 @@ test('Neuer Rauchmelder wird als erledigt gemeldet, wie in der bisherigen App ab
   const x = K.erzeugeRuecklauf(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>9<'), { ne: { '0001': { datum: '15.01.2027 09:00', stat: 1, geraete: [g] } } }, { mitaNr: '7', jetzt: new Date(2027, 0, 15), datei: 'ZTN-A-2026-9001.XML' }).xml;
   assert.match(x, /<AA_RWM_NEW ID="0001-1500-000007700001">[\s\S]*?<STATUS>1<\/STATUS>[\s\S]*?<\/AA_RWM_NEW>/);
 });
+
+test('Gateway: Nummer, Prüfung, Teilabschluss, Barcode', () => {
+  const a = K.leseAuftrag(DEMO_AUFTRAG), g = { uid: 'g', nr: '12345678', barcode: '12345678', name: 'Q', herst: 'Qundis GmbH', key: 'K', artNr: '1', portal: '10', raum: 'KE', lage: 'KG', standort: 'Weg 1', einbau: '15.01.2027', datum: d, fotos: bild }, p = x => K.pruefeGtw(a, { gtw: [] }, { ...g, ...x });
+  assert.deepEqual(p({}).fehler, []); assert.deepEqual(arten(p({})), ['gateway']); assert.match(p({ nr: '1234' }).fehler.join(), /8 oder 16/); assert.match(p({ einbau: '' }).fehler.join(), /Einbaudatum/); assert.deepEqual(p({ einbau: '', vorhanden: true, ohneDatum: true }).fehler, []);
+  assert.match(K.pruefeGtw(a, { gtw: [g] }, { ...g, uid: 'h' }).fehler.join(), /schon erfasst/); assert.match(p({ raum: '?' }).fehler.join(), /begründen/);
+  const erf = { gtw: [g], ne: { '0001': { datum: d, stat: 1, geraete: [] } } }; assert.match(K.erzeugeRuecklauf(DEMO_AUFTRAG, erf, opt).xml, /<GTW_NR>12345678<\/GTW_NR><GTW_NR_LONG\/>[\s\S]*<MEMO\/><BARCODE DEVICE="12345678"[^>]*>12345678<\/BARCODE><MITA_NR>[\s\S]*<STATUS>1<\/STATUS><GTW_IMAGE1>/);
+  assert.doesNotMatch(K.erzeugeRuecklauf(DEMO_AUFTRAG, erf, { ...opt, teil: true }).xml, /AA_GTW/); assert.equal(K.gatewayGeplant(a).length, 0);
+  assert.equal(K.barcodeGtw('10VQDS+PGWA1234+S12345678').a.STATUS, 'Barcode okay (Qundis-Gateway)'); assert.equal(K.barcodeGtw('35b3d50000a1b2c3').nr, '35B3D50000A1B2C3'); assert.equal(K.barcodeGtw('hallo'), null);
+});
+test('Suche nach Räumen und Geräten', () => {
+  const r = [['?', 'Unbekannt'], ['BD', 'Bad'], ['BU', 'Büro'], ['BWK', 'Badewannenkonvektor'], ['WC-D', 'WC-Damen']], n = q => K.sucheRaum(r, q).map(x => x[0]);
+  assert.deepEqual(n('bad'), ['BD', 'BWK']); assert.equal(n('bd')[0], 'BD'); assert.deepEqual(n('damen'), ['WC-D']); assert.ok(!n('').includes('?')); assert.deepEqual(n('?'), ['?']);
+  const k = [['1', '300', 'APZ 80 mm'], ['2', '400', 'APZ 80 mm'], ['3', '100', 'Q-Caloric']].map(([key, typ, n]) => ({ key, typ, n, h: 'Q', st: '', art: '' })), s = q => K.sucheGeraete(k, q).map(x => x.key); assert.deepEqual(s('warm 80'), ['1']); assert.deepEqual(s('hkv'), ['3']); assert.deepEqual(s('80'), ['1', '2']);
+});
+test('Vorhandener Rauchmelder', () => {
+  const a = K.leseAuftrag(DEMO_AUFTRAG), g = { art: 'rwm', uid: 'r', vorhanden: true, eigen: '1', nr: '000000000001', typ: '1500', raum: 'FL', einbau: '01.05.2022', bis: '2032', name: 'R', barcode: 'x', fotos: bild, ok: true }, p = x => K.pruefeGeraet(a, { ne: {} }, '0001', { ...g, ...x });
+  assert.deepEqual(p({}), { fehler: [], hinweise: [], buero: [] }); assert.match(p({ eigen: '' }).fehler.join(), /Fremdgerät/); assert.match(p({ bis: '' }).fehler.join(), /Austauschjahr/); assert.match(p({ raum: '' }).fehler.join(), /Raum fehlt/); assert.deepEqual(arten(p({ raum: '?', raumGrund: 'dunkel' })), ['raum']);
+});
