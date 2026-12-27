@@ -97,6 +97,14 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Der neue Hersteller gilt danach für alle, erscheint in der Auswahl, wird beim Excel-Import am Kürzel und am Namen erkannt und beim Mithören mit Namen angezeigt. Dafür braucht es eine kleine Tabelle in der Datenbank (Kürzel, Name, wer, wann).
   - Doppelte Kürzel verhindern. Umbenennen und löschen nur im Büro, löschen nur ohne gespeicherte Schlüssel.
   - Hilfe beim Kürzel: „Funk mithören“ zeigt bei unbekannten Herstellern das empfangene Kürzel, von dort direkt übernehmen.
+- [ ] **Ablesemodus für Liegenschaft und Nutzeinheit** (größerer Punkt, eigene Freigabe nötig).
+  - „Liegenschaft nur ablesen“: alle Nutzeinheiten der Reihe nach, je Gerät Stand, Stichtagswert, Foto oder Grund, ohne Montagefelder. Übersicht offen / abgelesen / nicht angetroffen.
+  - „Einheit ablesen“: im Montageauftrag, wenn ein Tausch nicht stattfindet. Der Grund für den ausgefallenen Tausch bleibt Pflicht.
+  - AbSys führt Ablesungen als eigene Datei (`ABSYS_ABRE`, Ordner `Export\Ablesung` und `Import\Ablesung`), nicht im Montage-Rücklauf. `K.lese` weist sie heute ab.
+  - Reine Ablesung: Ablese-Datei aus AbSys laden, ausfüllen, zurückgeben. Vorher Aufbau an echten Hin- und Rückdateien prüfen und in der Testliegenschaft importieren.
+  - Ablesung im Montageauftrag: Werte zunächst speichern und dem Büro zeigen. Nach AbSys nur, wenn es zur Liegenschaft eine Ablese-Datei gibt, denn der Rücklauf setzt auch das Ablesedatum der Nutzeinheit.
+  - Später Werte per Funk vorschlagen (siehe „Funk mithören“).
+  - Zu klären: Haupt- oder Zwischenablesung? Liegt bei einem ausgefallenen Tausch meist schon ein Ableseauftrag in AbSys vor? Foto je Gerät Pflicht?
 
 ### Weitere Punkte
 
