@@ -52,3 +52,7 @@ table.best{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums
 footer.lauf{grid-template-columns:1fr auto}footer.lauf .b.zweit{width:auto;min-width:88px}footer [hidden]{display:none}footer.lauf:has(#fuss2[hidden]){grid-template-columns:1fr}
 .arten{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}.arten button{min-height:52px;padding:6px 3px;font-size:13px;line-height:1.2;font-weight:600;background:#fff;border:1px solid #b9c4d0;border-radius:9px;hyphens:manual;overflow-wrap:anywhere}.arten .an{background:var(--acc);border-color:var(--acc);color:#fff}
 .jetzt{outline:3px solid #7fb0ff;outline-offset:4px;border-radius:9px}#sich:empty,#standinfo:empty{display:none}
+
+/* Funk */
+.stapel{display:flex;flex-direction:column;gap:12px}.stapel:empty{display:none}.fkz{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.fkz div{min-width:0}.fkz small{display:block;color:var(--mut)}.fke{margin-left:10px;font-variant-numeric:tabular-nums;white-space:nowrap}#fkK{font-variant-numeric:tabular-nums}.zweiblock{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:start}.zahlen:empty{display:none}
+.buero dialog .f,.buero dialog .tipp,.buero dialog .haken,.buero dialog .reihe,.buero dialog dl{margin-top:12px}

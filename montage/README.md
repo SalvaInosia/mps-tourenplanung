@@ -37,7 +37,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek) und `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel).
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) und `server/04-funk.sql` (Funkschlüssel).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -67,6 +67,16 @@ Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 - **Formmerkmale:** Bilder je Gruppe, häufige Kombinationen zuerst.
 - **Maßprüfung:** Hinweise bei Zentimetern, vertauschten Maßen, unpassender Tiefe oder unbekannter Art. Bestätigen ist möglich, das Büro sieht den Hinweis.
 - Die Felder G, H und I heißen je Gruppe richtig. „30 x 40“, „Ø 32“ und „5/7/5“ sind dort erlaubt, wo sie vorkommen.
+
+## Funk mithören und Funkschlüssel
+
+Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mit einem Empfänger (Bluetooth oder USB) und zeigt Nummer, Stand, Stichtagswert und ob ein Schlüssel passt. An Aufträgen ändert sie nichts, Gehörtes wird nicht gespeichert.
+
+- **Schlüssel:** Masterkey je Hersteller oder Einzelschlüssel je Gerätenummer, einzeln eingetragen (App, Büro) oder im Büro aus Excel/CSV geladen. Reihenfolge beim Entschlüsseln: Einzelschlüssel, Masterkeys des Herstellers, übrige Masterkeys. Monteure dürfen ergänzen, nur das Büro ersetzt und löscht.
+- **Schutz:** Die Tabelle ist für niemanden direkt lesbar, Listen zeigen vier Stellen. Vollständige Schlüssel gibt nur `montage_funk_bund` an angemeldete Mitarbeitende heraus; die App behält sie als nicht auslesbare CryptoKeys und löscht sie beim Abmelden. Wer das Supabase-Projekt verwaltet oder mit einem Zugang die Schnittstelle direkt abfragt, könnte sie lesen.
+- **Nötig:** Chrome auf Android ab Version 138 oder Chrome/Edge am PC. Nicht auf dem iPhone.
+- **Dateien:** `src/funk.js` (Telegramme lesen), `src/funkseite.js` (Testseite), `src/schluessel.js` (Eingabe), `src/tabelle.js` (Excel/CSV).
+- **Noch nicht mit echtem Empfänger erprobt.** Die Schnittstelle des Sontex 637 ist nicht öffentlich beschrieben. Erkennt die App nichts, hilft der Mitschnitt auf der Seite. Das Format von Müller ist ungeprüft, S-Mode und 433 MHz empfängt der 637 nicht.
 
 ## Offen, später umsetzen
 

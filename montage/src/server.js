@@ -71,6 +71,12 @@ export const sicherungen = nr => rpc('montage_sicherungen', { p_monteur: nr });
 export const sicherungHolen = (nr, datei) => rpc('montage_sicherung_holen', { p_monteur: nr, p_datei: datei });
 export const artikelAbgleich = (ops, anlagen) => rpc('montage_artikel_abgleich', { p_ops: ops, p_anlagen: anlagen });
 
+// ───────── Funkschlüssel ─────────
+export const funkSetzen = (l, ersetzen) => rpc('montage_funk_setzen', { p_liste: l, p_ersetzen: !!ersetzen });
+export const funkListe = q => rpc('montage_funk_liste', { p_suche: q || '' });
+export const funkWeg = id => rpc('montage_funk_weg', { p_id: id });
+export const funkBund = nrn => rpc('montage_funk_bund', { p_nrn: nrn });
+
 // ───────── Büro ─────────
 const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am,verschoben_am';
 export async function rueckListe() {

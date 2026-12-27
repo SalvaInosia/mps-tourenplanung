@@ -4,6 +4,8 @@ import * as S from './server.js';
 import { zip } from './zip.js';
 import { scanne } from './scan.js';
 import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
+import { baueFunk } from './funkseite.js';
+import { funkNr } from './funk.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
@@ -446,11 +448,21 @@ function seiteEinst() {
   const buero = ['verwalter', 'buero'].includes(Z.ich?.rolle);
   return kopf('Einstellungen') + `<main><section class="block"><h2>Anmeldung</h2>${Z.ich ? `<p><b>${esc(Z.ich.name)}</b></p><button class="b zweit sm" data-t="abmelden">Abmelden</button>` : S.verbunden() ? `${feld('email', 'E-Mail', '', { typ: 'email' })}${feld('pass', 'Passwort', '', { typ: 'password' })}<button class="b" data-t="anmelden">Anmelden</button><p class="mut">Dieselben Zugangsdaten wie in der Tourenplanung.</p>` : '<p>Keine Verbindung zur Tourenplanung eingerichtet. Aufträge können als XML-Datei geladen und als ZIP-Datei gespeichert werden.</p>'}</section>
   <section class="block"><h2>Monteur-Nummer in AbSys</h2>${buero && Z.ich.monteure?.length ? auswahl('monteurNr', 'Aufträge laden und melden für', Z.einst.monteurNr, Z.ich.monteure.map(m => [m.nr, m.name + ' (' + m.nr + ')'])) : Z.ich?.absys_nr ? `<p>${esc(Z.ich.absys_nr)} <span class="mut">(aus der Tourenplanung)</span></p>` : feld('monteurNr', 'Nummer', Z.einst.monteurNr, { modus: 'numeric', max: 6 })}</section>
-  <section class="block"><h2>Stammdaten</h2>${Z.stamm ? `<p>Stand ${esc(Z.stamm.stand || 'unbekannt')}: ${Z.stamm.geraete.length} Gerätetypen, ${Z.stamm.raum.length} Räume.</p>` : '<p>Noch keine Stammdaten geladen.</p>'}<label class="b zweit datei">AbSys.XML laden<input type="file" accept=".xml,text/xml,application/xml" data-stamm></label><p class="mut">Übernommen werden nur Räume, Lagen, Codes und Gerätetypen. Passwörter und Lizenzdaten aus der Datei werden nicht gespeichert.${buero ? ' Als Büro geben Sie die Stammdaten damit für alle Monteure frei.' : ''}</p></section></main>`;
+  <section class="block"><h2>Stammdaten</h2>${Z.stamm ? `<p>Stand ${esc(Z.stamm.stand || 'unbekannt')}: ${Z.stamm.geraete.length} Gerätetypen, ${Z.stamm.raum.length} Räume.</p>` : '<p>Noch keine Stammdaten geladen.</p>'}<label class="b zweit datei">AbSys.XML laden<input type="file" accept=".xml,text/xml,application/xml" data-stamm></label><p class="mut">Übernommen werden nur Räume, Lagen, Codes und Gerätetypen. Passwörter und Lizenzdaten aus der Datei werden nicht gespeichert.${buero ? ' Als Büro geben Sie die Stammdaten damit für alle Monteure frei.' : ''}</p></section>
+  <section class="block"><h2>Funk (Test)</h2><p class="mut">Zeigt, welche Geräte mit einem Funkempfänger zu hören sind. An den Aufträgen ändert sich nichts.</p><button class="b zweit" data-t="funk">Funk mithören</button><button class="b zweit" data-t="fkey">Funkschlüssel</button></section></main>`;
 }
 
+// ───────────────────────── Funk ─────────────────────────
+// Gerätenummern aus allen Aufträgen auf dem Handy, alte und neue: Nummer → Auftrag und Nutzeinheit
+function funkEigene() {
+  const m = new Map(), dazu = (nr, wo) => { const f = nr && !K.istPlatzhalter(nr) && funkNr(String(nr).replace(/^A/i, '')); if (f && !m.has(f.nr)) m.set(f.nr, wo); };
+  for (const a of Z.auftraege) { const d = lese(a), nr = d.kopf?.NR || a.id.replace(/^[A-Z]+-|_.*|\.XML$/g, ''); for (const [ne, e] of Object.entries(a.erf.ne || {})) for (const g of e.geraete || []) { dazu(g.nr, nr + ', NE ' + ne); dazu(g.zt?.nr, nr + ', NE ' + ne + ' (neu)'); } for (const n of d.ne) for (const g of n.geraete) dazu(g.NR, nr + ', NE ' + n.id); }
+  return m;
+}
+const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
+
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
+const SEITEN = { ...FUNK.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -639,10 +651,10 @@ async function ladeStamm(f) {
 }
 async function holen(leise) {
   if (Z.laedt) return;
-  if (!S.verbunden() || !(await S.sitzung().catch(() => null))) { if (!leise) { if (navigator.onLine) Z.ich = null; melde('Bitte zuerst anmelden.', 'schlecht'); gehe({ s: 'einst' }); } return; }
+  if (!S.verbunden() || !(await S.sitzung().catch(() => null))) { if (!leise) { if (navigator.onLine) { Z.ich = null; FUNK.wirf(); } melde('Bitte zuerst anmelden.', 'schlecht'); gehe({ s: 'einst' }); } return; }
   Z.laedt = true; if (hier().s === 'liste') male();
   try {
-    Z.ich = await S.ich(); await DB.setzeWert('ich', Z.ich);
+    Z.ich = await S.ich().catch(async e => { if (/freigegeben/.test(e.message)) await FUNK.wirf(); throw e; }); await DB.setzeWert('ich', Z.ich);
     if (Z.ich.rolle === 'monteur' && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     else if (!Z.einst.monteurNr && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     const st = await S.stammdaten(); if (st?.geraete?.length) { Z.stamm = st; await DB.setzeWert('stamm', st); }
@@ -660,6 +672,7 @@ async function holen(leise) {
       // Sicherung und Artikel dürfen das Laden der Aufträge nicht aufhalten
       const zurueckgeholt = await sicherungAbgleich().catch(() => 0); if (zurueckgeholt) wieder = true; sichereAlle();
       await artAbgleich().catch(() => {});
+      await FUNK.auffrischen().catch(() => {});
     }
     if (probleme.length) melde(probleme.join(' '), 'schlecht'); else if (wieder) melde('Angefangene Arbeit aus der Sicherung geladen.', 'gut'); else if (!leise) melde(neu ? neu + (neu === 1 ? ' neuer Auftrag.' : ' neue Aufträge.') : 'Alles aktuell.', 'gut');
   } catch (e) { if (!leise) melde(e.message, 'schlecht'); }
@@ -723,6 +736,7 @@ const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
+  ...FUNK.tun,
   zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
   demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_AUFTRAG, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); male(); },
@@ -864,7 +878,7 @@ const TUN = {
   wiederAuf: () => frage('Auftrag wieder öffnen? Beim nächsten Abschluss entsteht ein neuer Rücklauf.', 'Öffnen', async () => { const a = auftrag(); delete a.rueck; await merke(a, true); male(); }),
   weg: () => { const a = auftrag(); frage(a.rueck?.status === 'wartet' ? 'Dieser Rücklauf wurde noch NICHT gesendet. Trotzdem samt Fotos löschen?' : 'Auftrag und Fotos von diesem Gerät löschen?', 'Löschen', async () => { Z.auftraege = Z.auftraege.filter(x => x !== a); await DB.loescheAuftrag(a.id); Z.weg = [{ s: 'liste' }]; male(); }); },
   anmelden: async t => { t.disabled = true; try { await S.anmelden($('[data-f=email]').value.trim(), $('[data-f=pass]').value); await holen(); } catch (e) { melde(e.message, 'schlecht'); t.disabled = false; } },
-  abmelden: async () => { await S.abmelden(); Z.ich = null; await DB.setzeWert('ich', null); male(); },
+  abmelden: async () => { await S.abmelden(); Z.ich = null; await DB.setzeWert('ich', null); await FUNK.wirf(); male(); },
 };
 export function scanErgebnis(g, z, roh, rwm) {
   if (hier().s === 'gtw') {
@@ -903,6 +917,6 @@ document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]
   navigator.storage?.persist?.().catch(() => {});
   male();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (await S.start()) { const s = await S.sitzung().catch(() => null); if (!s && navigator.onLine) Z.ich = null; if (['liste', 'einst'].includes(hier().s)) male(); if (s) holen(true); }
+  if (await S.start()) { const s = await S.sitzung().catch(() => null); if (!s && navigator.onLine) { Z.ich = null; FUNK.wirf(); } if (['liste', 'einst'].includes(hier().s)) male(); if (s) holen(true); }
 })();
-globalThis.MPS_TEST = { scan: roh => { const g = ger(), o = origin(); if (hier().s === 'gtw') return scanErgebnis(g, g, roh, false); scanErgebnis(g, g.zt && !g.wieder && +g.status !== 2 && g.art !== 'neu' ? g.zt : g, roh, istRwm(g, o)); }, zustand: () => Z };
+globalThis.MPS_TEST = { scan: roh => { const g = ger(), o = origin(); if (hier().s === 'gtw') return scanErgebnis(g, g, roh, false); scanErgebnis(g, g.zt && !g.wieder && +g.status !== 2 && g.art !== 'neu' ? g.zt : g, roh, istRwm(g, o)); }, zustand: () => Z, funk: FUNK };
