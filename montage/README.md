@@ -38,7 +38,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) `server/04-funk.sql` (Funkschlüssel) und `server/05-heizraum.sql` (Nutzergruppen).
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) `server/04-funk.sql` (Funkschlüssel) und `server/05-heizraum.sql` (Nutzergruppen). Zuletzt `server/06-ohne-zaehler.sql` (Schätzzähler abhaken).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -104,6 +104,15 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 - **Nach AbSys geht davon noch nichts.** Die Fotos bleiben wie Unterschriften nur in unserem System. Der Block `HZT_KEY` (nur ZTA und ZTN) wird erst geschrieben, wenn in `konfig` der Schlüssel `montage_hzt_frei` steht: für den Testimport die Nummer der Testliegenschaft, danach `ja`. Klärt das Büro eine Zuordnung erst in der Freigabe, steht sie nicht in der schon erzeugten XML.
 - Regeln in `src/gruppen.js`, Seite in `src/heizraum.js`, Datenbank in `server/05-heizraum.sql`.
 
+### Messstelle ohne Zähler
+
+- Für einzelne Stellen, an denen erfasst werden muss, aber kein Gerät eingebaut werden kann. Wohnungen ohne Zugang gehören in die Abrechnung, nicht hierher.
+- Der Monteur gibt Art, Raum, Grund, „nachrüstbar“ und ein Foto an, bei Heizkörpern freiwillig die Maße. Die App vergibt die Nummer `S` + Nutzeinheit vierstellig + `Z` + laufende Stelle, z. B. `S0003Z01`. Schätzzähler, die schon im Auftrag stehen, zählen mit.
+- Der Auftrag wartet immer auf die Freigabe. Das Büro bestätigt jede Stelle, danach steht sie im Reiter „Schätzzähler“ zum Anlegen in AbSys von Hand und zum Abhaken.
+- In die Datei für AbSys kommt nichts davon, die Fotos bleiben in unserem System.
+- **Warmwasser im Heizraum:** Bei der Neuaufnahme fragt die App nach dem Wärmezähler für Warmwasser, solange die zugeordneten Zähler das nicht beantworten. „Nein“ geht als Hinweis ins Büro.
+- Regeln und Seite in `src/ohne.js`, Datenbank in `server/06-ohne-zaehler.sql` (zwei Funktionen, keine Tabelle). Ohne sie geht alles außer dem Reiter „Schätzzähler“.
+
 ## Offen, später umsetzen
 
 ### Korrekturen aus dem Praxistest
@@ -158,8 +167,7 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
-- **Trennung Warmwasser einfacher fragen** (in Abstimmung): „Gibt es einen Wärmezähler für Warmwasser?“ Nein bei zentralem Warmwasser = gelb.
-- **Schätzzähler** (in Abstimmung): „Keine Erfassung über Zähler möglich“ je Medium mit Grund und Foto, Wohnung gelb, Liste im Büro. In AbSys Gerätetyp „dauerhafte Schätzung“ mit virtueller Nummer, vorn „S“. Einspielen per XML erst nach dem Testimport.
+- [ ] **Schätzzähler nach AbSys** (Erfassung und Büro gebaut, siehe „Messstelle ohne Zähler“). Testimport nötig: Nimmt AbSys „S“ in der Nummer an, wie heißt der Gerätetyp je Art, darf dieselbe Nummer in zwei Liegenschaften stehen? Danach Angebotsvorschlag bei „nachrüstbar“, Ampel je Liegenschaft und Schreiben an die Hausverwaltung.
 - **Büro-Seite in der Tourenplanung** (in Abstimmung): eingebunden wie QuickOffer, bleibt auch allein lauffähig.
 - [ ] **Heizraum nach AbSys** (gebaut, noch nicht freigegeben, siehe „Heizraum und Nutzergruppen“). Testimport in der Testliegenschaft nötig, es gibt keinen ausgefüllten Rückläufer als Vorlage. Zu prüfen: Kommen Trennung, Zähler, Brennstoff, Grundkosten, Bemerkung und Fotos an? Bei zwei Wärmezählern: Steht Heizung in `HZT_ME1` und Warmwasser in `HZT_ME2`?
 - [ ] **Inbetriebnahmeprotokoll Wärmezähler (PTB TR K 9)** (eigene Freigabe nötig). AbSys hat `WMZ_PROT` und das Datenblatt `WMZ_SPLIT_PROT`. Bekanntes vorbelegen, Unterschrift des Monteurs, PDF für die Akte. Feldumfang gegen die aktuelle Richtlinie prüfen, Testimport nötig.

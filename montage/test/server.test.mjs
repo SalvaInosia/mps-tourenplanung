@@ -169,6 +169,16 @@ test('Nutzergruppen: Büro gibt vor, Freigabe übernimmt Nummern, Gelb wird einm
   assert.equal((await rueck('A-2026-1092', [{ nr: '901', art: 'ww', bez: '' }, { nr: '902', art: 'ww', bez: '' }])).status, 'offen'); assert.equal((await les(B1)).gruppen.find(g => g.art === 'ww').nr, '700'); assert.equal((await rueck('A-2026-1093', [{ nr: '903', art: 'son', bez: 'x', g: 'kaputt' }])).status, 'offen');
   await als(B1, 'select montage_gruppe_weg($1)', [ww]); await assert.rejects(als(M1, 'select montage_gruppe_weg($1)', [hk]), /Nur das Büro/);
 });
+test('Schätzzähler: Liste nach der Freigabe, nur das Büro hakt ab', async () => {
+  await db.exec(lies('server/06-ohne-zaehler.sql')); await db.exec(lies('server/06-ohne-zaehler.sql')); const n = 'A-2026-1095', id = await auftrag(n, '7'), xml = DEMO_AUFTRAG.replace('A-2026-9001', n), o = nr => ({ uid: 'u' + nr, nr, typ: '300', raum: 'BA', grund: 'Kein Platz', nach: 'ja', fotos: [], ok: true });
+  const erf = { ne: { '0001': { datum: '15.01.2027 09:00', stat: 1, geraete: [], ohne: [o('S0001Z01'), o('S0001Z02')] }, '0002': { datum: '15.01.2027 09:00', stat: 1, geraete: [] } } }, r = K.erzeugeRuecklauf(xml, erf, { mitaNr: '7', datei: `ZTA-${n}.XML`, jetzt: new Date(2027, 0, 20) });
+  const j = (await als(M1, 'select montage_abgeben($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) j', [id, r.datei, r.xml, [], '7', false, null, JSON.stringify(K.pruefeAuftrag(K.leseAuftrag(xml), erf)), JSON.stringify(erf), '[]']))[0].j; assert.equal(j.status, 'pruefung');
+  const liste = async (u = B1) => (await als(u, 'select montage_ohne_liste() j'))[0].j.filter(x => x.auftrag === n), haken = (u, nr, da) => als(u, 'select montage_ohne_angelegt($1,$2,$3,$4)', [j.id, '0001', nr, da]);
+  assert.equal((await liste()).length, 0); await assert.rejects(haken(B1, 'S0001Z01', true), /nicht mehr in der Liste/); await als(B1, 'select montage_entscheiden($1,$2,$3)', [j.id, 'frei', '']);
+  let l = await liste(); assert.deepEqual(l.map(x => [x.ne, x.o.nr, x.angelegt, x.da, x.a]), [['0001', 'S0001Z01', null, false, '999-99-999'], ['0001', 'S0001Z02', null, false, '999-99-999']]); assert.match(l[0].adr, /Beispielweg 5, Musterstadt/); assert.equal(l[0].o.uid, undefined);
+  await assert.rejects(liste(M1), /Nur das Büro/); await assert.rejects(haken(M1, 'S0001Z01', true), /Nur das Büro/); await assert.rejects(haken(B1, 'S0009Z01', true), /nicht mehr/); await haken(B1, 'S0001Z01', true); l = await liste(); assert.deepEqual(l.map(x => [x.o.nr, !!x.angelegt]), [['S0001Z02', false], ['S0001Z01', true]]); await haken(B1, 'S0001Z01', false); assert.ok((await liste()).every(x => !x.angelegt));
+  const z = (await db.query('select erf, status from montage_rueck where id=$1', [j.id])).rows[0]; assert.deepEqual(z.erf, erf); assert.equal(z.status, 'offen');
+});
 test('Heizkörper-Bibliothek lernt aus Rückläufern und Bewertungen', async () => {
   await db.exec(lies('server/02-heizkoerper.sql')); await db.exec(lies('server/02-heizkoerper.sql'));
   const hkm = '<AA_HKM ID="1"><HKM_GRP>1</HKM_GRP><HKM_ART>PKKPC</HKM_ART><HKM_LANG>1000</HKM_LANG><HKM_HOCH>600</HKM_HOCH><HKM_TIEF>100</HKM_TIEF><HKM_FDG>33</HKM_FDG><HKM_FM>F1=1;</HKM_FM></AA_HKM>', neu = (r, x) => db.query('insert into xml_eingang (datei, richtung, auftrag_nr, inhalt) values ($1,$1,$2,$3) returning id', [r, 'A-2026-5001', x]);

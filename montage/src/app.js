@@ -9,6 +9,7 @@ import { funkNr } from './funk.js';
 import { baueAblesung } from './ablseite.js';
 import { baueHeizraum } from './heizraum.js';
 import * as G from './gruppen.js';
+import { baueOhne, fehlt as ohneFehlt } from './ohne.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
@@ -100,6 +101,7 @@ function gehe(s) { hinweisWeg(); Z.weg.push(s); history.pushState({ n: Z.weg.len
 const zurueck = () => Z.weg.length > 1 ? history.back() : male();
 // Geräte, die nur angesehen und nicht ausgefüllt wurden, nicht als „angefangen“ zurücklassen
 function raeumeAuf() {
+  if (hier().s === 'ohne') return OHNE.raeume();
   if (hier().s === 'gtw') { const a = auftrag(), g = ger(); if (g && !g.ok && !g.nr && !(g.memo || '').trim() && !g.fotos.some(x => x?.f)) { a.erf.gtw = a.erf.gtw.filter(x => x !== g); merke(a); } return; }
   if (hier().s !== 'geraet') return; const a = auftrag(), g = ger(), e = a?.erf.ne[hier().ne]; if (!g || g.ok) return;
   const foto = [...(g.fotos || []), ...(g.zt?.fotos || []), ...(g.hk?.fotos || [])].some(x => x?.f), leer = g.art === 'bestand' ? !g.status : !g.nr && !g.zt?.nr && !(g.memo || '').trim() && !(g.stand && g.art === 'alt');
@@ -124,7 +126,7 @@ function neFortschritt(a, n) { const e = a.erf.ne[n.id]; const soll = n.geraete.
 function neNachfuehren(a, nr) {
   const n = neListe(a).find(x => x.id === nr), e = erfNe(a, nr), f = neFortschritt(a, n);
   e.datum = K.datumZeit(new Date()); e.code ??= ''; e.memo ??= '';
-  if (f.soll && f.ist === f.soll && !e.geraete.some(g => !g.ok)) { e.stat = 1; if (e.code === 'N001') e.code = ''; } else if (+e.stat === 1 || e.stat == null) e.stat = 0;
+  if (f.soll && f.ist === f.soll && !e.geraete.some(g => !g.ok) && !e.ohne?.some(o => !o.ok)) { e.stat = 1; if (e.code === 'N001') e.code = ''; } else if (+e.stat === 1 || e.stat == null) e.stat = 0;
 }
 const jetztDatum = () => K.datum(new Date());
 
@@ -179,7 +181,7 @@ function seiteAuftrag() {
   ${d.material.length ? `<h3>Material</h3><ul class="mat">${d.material.map(m => `<li><b>${esc(m.ZA_ANZ)} ×</b> ${esc(m.ZE_HERSTZ || m.ZA_DESC)}</li>`).join('')}</ul>` : ''}</details>
   ${a.rueck || lese(a).typ.rwm ? '' : artKarte(a)}
   ${lese(a).ne.length > 6 ? `<input class="suche" data-nesuche placeholder="Nutzeinheit, Name oder Gerätenummer" value="${esc(hier().q || '')}">` : ''}
-  <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n), am = HZR.neFarbe(a, n); return `<button class="karte ne ${am?.klasse || ''}" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${am?.marke || neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
+  <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n), am = HZR.neFarbe(a, n), oz = OHNE.neFarbe(a, n); return `<button class="karte ne ${am?.klasse || oz?.klasse || ''}" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${am?.marke || oz?.marke || neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}${oz?.text || ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
   ${gtwHtml(a)}
   ${HZR.knopf(a)}
   <button class="b zweit" data-t="abl">Funkablesung</button>
@@ -272,8 +274,8 @@ function seiteNe() {
   ${HZR.neTipp(a, n)}
   ${nutzerTeil(w, nutzer, zu)}
   ${gesperrt ? `<section class="block kompakt"><h2>2. Geräte</h2><p class="mut">${n.geraete.length ? n.geraete.length + ' Geräte im Auftrag. ' : ''}Geht weiter, sobald Name und Lage eingetragen sind.</p></section>` : `<h2 class="schritt">2. Geräte</h2>
-  ${alt || neu ? alt + neu : '<p class="leer">Noch keine Geräte erfasst.</p>'}
-  ${zu ? '' : `<div class="reihe drei">${rwm ? '' : aufnahme ? `<button class="b" data-t="dazu" data-art="neu">Neues Gerät einbauen</button><button class="b zweit" data-t="dazu" data-art="alt">Vorhandenes Gerät aufnehmen</button>` : `<button class="b zweit" data-t="dazu" data-art="alt">Altes Gerät aufnehmen</button><button class="b zweit" data-t="dazu" data-art="neu">Neues Gerät ohne Vorgänger</button>`}<button class="b zweit" data-t="dazu" data-art="rwm">Rauchmelder einbauen</button><button class="b zweit" data-t="dazu" data-art="rwm" data-da="1">Vorhandenen Rauchmelder aufnehmen</button></div>
+  ${alt || neu || e.ohne?.length ? alt + neu + OHNE.karten(a, nr) : '<p class="leer">Noch keine Geräte erfasst.</p>'}
+  ${zu ? '' : `<div class="reihe drei">${rwm ? '' : aufnahme ? `<button class="b" data-t="dazu" data-art="neu">Neues Gerät einbauen</button><button class="b zweit" data-t="dazu" data-art="alt">Vorhandenes Gerät aufnehmen</button>` : `<button class="b zweit" data-t="dazu" data-art="alt">Altes Gerät aufnehmen</button><button class="b zweit" data-t="dazu" data-art="neu">Neues Gerät ohne Vorgänger</button>`}<button class="b zweit" data-t="dazu" data-art="rwm">Rauchmelder einbauen</button><button class="b zweit" data-t="dazu" data-art="rwm" data-da="1">Vorhandenen Rauchmelder aufnehmen</button>${OHNE.knopf(a)}</div>
   ${bestandHtml(a, nr)}
   <section class="block"><h2>Unterschrift Nutzer (freiwillig)</h2>${e.sig?.f ? `<div class="fr"><button class="foto breit" data-t="sigNeu"><img data-foto="${esc(e.sig.f)}" alt="Unterschrift"></button></div><p class="mut">${esc(e.sig.d)}</p>` : '<button class="b zweit" data-t="sigNeu">Unterschreiben lassen</button>'}</section>
   <section class="block"><h2>3. Abschluss der Nutzeinheit</h2>${auswahl('code', 'Code', e.code ?? '', codes('codeNe'), { leer: 'Kein Code' })}${feld('memo', 'Bemerkung', e.memo ?? '', { mehr: 1 })}</section>`}`}</main>
@@ -286,7 +288,7 @@ function bestandHtml(a, nr) {
   return `<section class="block"><h2>Gerätebestand</h2><table class="best"><tr><th>Geräteart</th><th>Vorher</th><th>Nachher</th></tr>${p.zeilen.map(z => `<tr><td>${esc(z.name)}</td><td>${z.vor}</td><td><b>${z.nach}</b></td></tr>`).join('')}</table>${p.fehler.length ? `<div class="tipp schlecht">${p.fehler.map(esc).join('<br>')}</div>` : ''}${p.buero.length ? `<div class="tipp warn"><b>Bitte prüfen, geht zur Freigabe ins Büro:</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : ''}</section>`;
 }
 // ───────────────────────── Seite: Gerät ─────────────────────────
-const ger = () => { const h = hier(), a = auftrag(); if (h.s === 'hzr') return a.erf.hzr ||= {}; if (h.s === 'gtw') return (a.erf.gtw || []).find(x => x.uid === h.uid); const l = a.erf.ne[h.ne]?.geraete || []; return h.uid ? l.find(x => x.uid === h.uid) : l.find(x => x.art === 'bestand' && x.id === h.id); };
+const ger = () => { const h = hier(), a = auftrag(); if (h.s === 'hzr') return a.erf.hzr ||= {}; if (h.s === 'ohne') return OHNE.jetzt(); if (h.s === 'gtw') return (a.erf.gtw || []).find(x => x.uid === h.uid); const l = a.erf.ne[h.ne]?.geraete || []; return h.uid ? l.find(x => x.uid === h.uid) : l.find(x => x.art === 'bestand' && x.id === h.id); };
 const origin = () => { const h = hier(); return h.id ? neListe(auftrag()).find(n => n.id === h.ne)?.geraete.find(g => g.id === h.id) : null; };
 const istRwm = (g, o) => g.art === 'rwm' || (o?.TYP || g.typ) === '1500';
 const abweichend = (z, typ) => { const pl = lese(auftrag()).material.filter(m => m.ZE_KEY && m.TYP === typ); return pl.length > 0 && !!z.key && !pl.some(m => m.ZE_KEY === z.key); };
@@ -431,6 +433,7 @@ function abschlussLage(a) {
   for (const n of ne) {
     const e = a.erf.ne[n.id], w = neWert(a, n);
     for (const g of e?.geraete || []) { const name = 'NE ' + n.id + ', Gerät ' + nrText(g.nr || n.geraete.find(x => x.id === g.id)?.NR), p = K.pruefeGeraet(d, a.erf, n.id, g); if (!g.ok) f.push(name + ': ' + (p.fehler[0] || 'noch nicht als fertig bestätigt.')); else if (p.fehler.length) f.push(name + ': ' + p.fehler[0]); p.hinweise.forEach(x => h.push(name + ': ' + x)); }
+    for (const o of e?.ohne || []) if (!o.ok) f.push('NE ' + n.id + ', Messstelle ' + o.nr + ': ' + (ohneFehlt(o)[0] ? 'Fehlt noch: ' + ohneFehlt(o).join(', ') : 'noch nicht übernommen') + '.');
     if (+w.stat === 1 || +w.stat === 3) K.pruefeNe(d, a.erf, n.id).fehler.forEach(x => f.push('NE ' + n.id + ': ' + x));
     if (a.teilFix && !w.stat) f.push('NE ' + n.id + ' ist noch offen.');
     if (e && (+w.stat === 1 || +w.stat === 3)) K.nutzerFehlt(n.id, w).forEach(x => f.push('NE ' + n.id + ': ' + x + ' fehlt.'));
@@ -472,6 +475,7 @@ function funkEigene() {
 }
 const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
 const HZR = baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), frage: (...x) => frage(...x), feld, auswahl, wahl, fotoFeld, marke, raumName, neWert, neListe, anlageNr, nachtermin: (a, nr, memo) => { const e = erfNe(a, nr); Object.assign(e, { datum: K.datumZeit(new Date()), stat: 2, code: e.code ?? '', memo: e.memo || memo }); } });
+const OHNE = baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, merke, neuMalen: () => neuMalen(), zurueck: () => zurueck(), frage: (...x) => frage(...x), loescheFoto: f => DB.loescheFoto(f), feld, wahl, fotoFeld, raumFeld, raumName, marke, neWert, neListe, uid: () => uid(), zeit: () => K.datumZeit(new Date()) });
 const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, lese, neListe, neWert, raumName, bund: FUNK.bund, oeffne: (a, ne, id, uid) => {
   // Zuerst die Nutzeinheit auf den Weg legen, dann das Gerät: „Zurück“ führt so in die Einheit
   hier().y = scrollY; gehe({ s: 'ne', a, ne }); if (auftrag().rueck) return;
@@ -480,7 +484,7 @@ const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, 
 } });
 
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { ...FUNK.seiten, ...ABL.seiten, ...HZR.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
+const SEITEN = { ...FUNK.seiten, ...ABL.seiten, ...HZR.seiten, ...OHNE.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -528,6 +532,7 @@ function uebernimm(t, fertig) {
   if (s === 'auftrag') { a.erf.memo = v; return merke(a); }
   if (s === 'ne') { const e = erfNe(a, hier().ne); e[f] = v; e.datum = K.datumZeit(new Date()); e.stat ??= 0; e.code ??= ''; e.memo ??= ''; return merke(a); }
   if (s === 'hzr') return HZR.eingabe(f, v, fertig, ['text', 'tel', 'textarea'].includes(t.type));
+  if (s === 'ohne') return OHNE.eingabe(f, v, fertig, t.type === 'text');
   if (s === 'gtw') {
     const g = ger();
     if (f === 'nr') { v = v.replace(/[\s:-]/g, '').toUpperCase(); if (g.barcode && K.barcodeGtw(g.barcode)?.nr !== v) g.barcode = ''; const w = $('[data-tipp=""]'); w.hidden = !v || !!g.barcode; }
@@ -718,6 +723,7 @@ async function schliesseAb() {
   const da = []; for (const f of rueck.fotos) if (await DB.foto(f)) da.push(f); rueck.fotos = da;
   // Heizraumfotos, die nicht in der AbSys-Datei stehen, bleiben wie Unterschriften nur in unserem System
   if (mitHzr) for (const x of [...(erfTeil.hzr.fotos || []), ...(erfTeil.hzr.tuer || [])]) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Heizraum', d: x.d, f: x.f });
+  for (const n of Object.values(erfTeil.ne)) for (const x of (n.ohne || []).flatMap(o => o.fotos)) if (x?.f && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Messstelle ohne Zähler', d: x.d, f: x.f });
   if (teil) {
     const rest = K.restAuftrag(a.xml, a.erf); rueck.rest = rest.xml;
     const erf = K.leer(); erf.gtw = a.erf.gtw || []; if (mitHzr) erf.hzr = { weg: true }; else if (a.erf.hzr) erf.hzr = a.erf.hzr; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
@@ -766,7 +772,7 @@ const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
-  ...FUNK.tun, ...ABL.tun, ...HZR.tun,
+  ...FUNK.tun, ...ABL.tun, ...HZR.tun, ...OHNE.tun,
   zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
   demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_HEIZRAUM, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); Z.gruppen[anlageNr(Z.auftraege.at(-1))] = DEMO_GRUPPEN; DB.setzeWert('gruppen', Z.gruppen); male(); },
@@ -842,11 +848,12 @@ const TUN = {
   neFertig: () => {
     const a = auftrag(), nr = hier().ne, n = neListe(a).find(x => x.id === nr), e = erfNe(a, nr), f = neFortschritt(a, n);
     if (e.geraete.some(g => !g.ok)) return melde('Ein Gerät ist angefangen, aber noch nicht fertig.', 'schlecht');
+    if (e.ohne?.some(o => !o.ok)) return melde('Eine Messstelle ohne Zähler ist angefangen, aber noch nicht fertig.', 'schlecht');
     if (+e.stat > 0) return zurueck();
     const wer = K.nutzerFehlt(nr, neWert(a, n)); if (wer.length) { melde('Unter „Nutzer und Lage“ fehlt noch: ' + wer.join(' und ') + '.', 'schlecht'); return $('#nutzer')?.scrollIntoView({ block: 'center' }); }
     const fehlt = K.pruefeNe(lese(a), a.erf, nr).fehler; if (fehlt.length) return melde(fehlt.join(' '), 'schlecht');
     const ab = (s, memo) => { Object.assign(e, { stat: s, datum: K.datumZeit(new Date()), code: e.code ?? '', memo: e.memo || memo || '' }); merke(a, true); zurueck(); };
-    if (!n.geraete.length && !e.geraete.length) { blatt(`<h2>Keine Geräte erfasst</h2><p>In dieser Nutzeinheit ist noch kein Gerät eingetragen. Wie soll sie gemeldet werden?</p><button class="b" data-t="blattZu">Geräte noch erfassen</button><button class="b zweit" data-t="neStat" data-s="2">Nachtermin nötig</button><button class="b zweit" data-t="neStat" data-s="1" data-memo="Keine Geräte vorhanden">Es gibt hier keine Geräte</button>`); TUN.neStat.f = ab; return; }
+    if (!n.geraete.length && !e.geraete.length && !e.ohne) { blatt(`<h2>Keine Geräte erfasst</h2><p>In dieser Nutzeinheit ist noch kein Gerät eingetragen. Wie soll sie gemeldet werden?</p><button class="b" data-t="blattZu">Geräte noch erfassen</button><button class="b zweit" data-t="neStat" data-s="2">Nachtermin nötig</button><button class="b zweit" data-t="neStat" data-s="1" data-memo="Keine Geräte vorhanden">Es gibt hier keine Geräte</button>`); TUN.neStat.f = ab; return; }
     if (f.ist >= f.soll) return ab(1);
     if (!e.code && !(e.memo || '').trim()) return melde('Es sind noch ' + (f.soll - f.ist) + ' Geräte offen. Bitte Code oder Bemerkung angeben.', 'schlecht');
     blatt(`<h2>Noch ${f.soll - f.ist} Geräte offen</h2><p>Wie soll die Nutzeinheit gemeldet werden?</p><button class="b" data-t="neStat" data-s="2">Nachtermin nötig</button><button class="b zweit" data-t="neStat" data-s="3">Trotzdem abschließen</button><button class="b zweit" data-t="blattZu">Abbrechen</button>`); TUN.neStat.f = ab;

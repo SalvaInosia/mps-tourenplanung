@@ -6,7 +6,8 @@ export const ARTEN = { ww: 'Warmwasser', hk: 'Heizkörper', fbh: 'Fußbodenheizu
 const BOILER = { boi: 'Zulauf Warmwasserbereiter', son: 'Anderes' };
 export const artenFuer = typ => typ === '400' ? BOILER : ARTEN;
 export const artName = art => ({ ...ARTEN, ...BOILER })[art] || '';
-export const TRENNUNG = { heiz: 'Nur Heizung, kein zentrales Warmwasser', einzel: 'Summe der Warmwasserzähler in den Wohnungen', son: 'Anders' };
+// einzel und son: ältere Antworten, werden nicht mehr angeboten
+export const TRENNUNG = { fehlt: 'Kein Wärmezähler für Warmwasser vorhanden', heiz: 'Nur Heizung, kein zentrales Warmwasser', einzel: 'Summe der Warmwasserzähler in den Wohnungen', son: 'Anders' };
 // Energieträger, mehrere je Haus möglich. e = Einheiten (erste ist Vorauswahl), lager = Füllmenge statt Zählerstand, strom = braucht einen eigenen Stromzähler
 export const ENERGIE = {
   gas: { t: 'Erdgas', abs: 'Gas', e: ['kWh', 'm³'] }, fern: { t: 'Fern- oder Nahwärme', abs: 'Fernwärme', e: ['kWh', 'MWh'] }, oel: { t: 'Heizöl', abs: 'Öl', e: ['Liter'], lager: true }, fgas: { t: 'Flüssiggas', e: ['Liter', 'kg', 'm³'], lager: true },
@@ -91,6 +92,7 @@ export function heizraum(d, erf, vor) {
     }
     // Eine Gruppe ohne Zähler fällt nur auf, wenn ihr Zähler nicht einfach außerhalb dieses Auftrags liegt
     if (wmz.length || neuauf) for (const g of gruppen) if (g.art !== 'boi' && !liste.some(z => (z.zu || z.vor)?.g === g.id) && (neuauf || !g.nr) && !h.weg) b('Für die Nutzergruppe ' + gruppenName(g) + ' wurde kein Zähler erfasst');
+    if (neuauf && !d.typ.rwm && !h.weg && wwFrage(d, liste)) { if (h.trenn === 'fehlt') { if (!h.wwNach) rot.push('Wärmezähler für Warmwasser: nachrüsten möglich?'); b('Wärmezähler für Warmwasser fehlt' + (h.wwNach ? ', nachrüsten möglich: ' + { ja: 'ja', nein: 'nein', unklar: 'nicht klar' }[h.wwNach] : '')); } else if ((wmz.length || h.leer) && !trennung(d, liste, h).klar) rot.push('Gibt es einen Wärmezähler für Warmwasser?'); }
     if (neuauf && !rot.length && !h.weg && !trennung(d, liste, h).klar) b('Trennung von Heizung und Warmwasser nicht klar');
   }
   // Farbe: rot = noch zu tun, gelb = fertig, aber das Büro muss schauen, grün = eindeutig
@@ -105,10 +107,14 @@ export function trennung(d, liste, h) {
   if (ww.length) return { mode: 5, text: 'Mehrere Wärmezähler nach Nutzergruppen', klar: true, me: [], sonst: 'Nutzergruppen, siehe Bemerkung' };
   if (boi.length === 1) return { mode: 0, text: 'Kaltwasserzähler vor dem Warmwasserbereiter', klar: true, me: [boi[0]] };
   if (h.trenn === 'heiz') return { mode: 4, text: TRENNUNG.heiz, klar: true, me: [] };
+  if (h.trenn === 'fehlt') return { mode: 1, text: TRENNUNG.fehlt, klar: true, me: [] };
   if (h.trenn === 'einzel') return { mode: 1, text: TRENNUNG.einzel, klar: true, me: [] };
   if (h.trenn === 'son') return { mode: 5, text: h.trennText || '', klar: !!(h.trennText || '').trim(), me: [], sonst: h.trennText || '' };
   return { mode: '', text: '', klar: false, me: [] };
 }
+
+// Frage nach dem Wärmezähler für Warmwasser: nur solange die Zähler sie nicht schon beantworten
+export const wwFrage = (d, liste) => !liste.some(z => z.typ === '200' && (!z.zu || z.zu.art === '?')) && !trennung(d, liste, {}).klar;
 
 // Geht der Heizraum mit diesem Rücklauf mit? Beim Teilabschluss nur zusammen mit der Allgemeineinheit, sonst mit dem Rest.
 export const dabei = (d, erf, ids, teil) => !teil || einheiten(d, erf).some(n => ids.includes(n.id));

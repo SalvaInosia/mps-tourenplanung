@@ -1,0 +1,54 @@
+// Messstelle ohne Zähler: Hier müsste erfasst werden, es lässt sich aber kein Gerät einbauen. Das Büro legt dafür in AbSys einen Schätzzähler an.
+// In die Datei für AbSys kommt davon nichts, bis der Testimport bestätigt ist. Daten: erf.ne[NE].ohne = [{ uid, nr, typ, raum, grund, text, zug, b, h, t, nach, fotos, ok }]
+export const ART = { 300: ['Warmwasserzähler', 'Warmwasser'], 400: ['Kaltwasserzähler', 'Kaltwasser'], 100: ['Heizkostenverteiler', 'Heizkörper'], 200: ['Wärmezähler', 'Wärmezähler'] };
+const WASSER = ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung unter Putz'], ANDERER = 'Anderer Grund';
+export const GRUND = { 300: WASSER, 400: WASSER, 100: ['Darf nicht ausgestattet werden', 'Heizkörper nicht geeignet', 'Verkleidet oder verbaut'], 200: ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung nicht zugänglich'] };
+export const NACH = { ja: 'Ja', nein: 'Nein', unklar: 'Nicht klar' };
+export const grundText = o => o.grund === ANDERER ? (o.text || '').trim() : o.grund || '';
+export const masse = o => o.typ !== '100' ? '' : o.zug === 'nein' ? 'Heizkörper nicht zugänglich' : [o.b, o.h, o.t].every(x => +x > 0) ? [o.b, o.h, o.t].join(' × ') + ' cm' : 'nicht vollständig aufgenommen';
+// S0003Z01: Nutzeinheit vierstellig, dann laufende Stelle. Nummern, die AbSys schon kennt, werden nicht noch einmal vergeben.
+export function nummer(ne, geraete, ohne) {
+  const kopf = 'S' + String(ne).padStart(4, '0') + 'Z', da = [...(geraete || []).map(g => String(g.NR || '').trim().replace(/^0+(?=S)/i, '').toUpperCase()), ...(ohne || []).map(o => o.nr)];
+  return kopf + String(Math.max(0, ...da.filter(n => n.startsWith(kopf)).map(n => +n.slice(kopf.length) || 0)) + 1).padStart(2, '0');
+}
+export const fehlt = o => [!o.typ && 'was fehlt', !o.raum && 'Raum', !grundText(o) && 'Grund', o.typ === '100' && !o.zug && 'Zugang zum Heizkörper', !o.nach && 'Angabe zum Nachrüsten', !(o.fotos || []).some(x => x?.f) && 'Foto'].filter(Boolean);
+// Jede fertige Messstelle geht zur Freigabe ins Büro
+export const befunde = n => (n?.ohne || []).filter(o => o.typ).map(o => ({ nr: o.nr, art: 'ohne', text: ART[o.typ][0] + ' fehlt, Schätzzähler nötig: ' + (grundText(o) || 'Grund offen') }));
+
+// Seite in der Monteur-App
+export function baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, merke, neuMalen, zurueck, frage, loescheFoto, feld, wahl, fotoFeld, raumFeld, raumName, marke, neWert, neListe, uid, zeit }) {
+  const liste = (a, ne) => a.erf.ne[ne]?.ohne || [], jetzt = () => liste(auftrag(), hier().ne).find(o => o.uid === hier().uid), paare = l => l.map(x => [x, x]);
+  const offen = l => l.length ? `<div class="tipp schlecht"><b>Fehlt noch:</b> ${esc(l.join(', '))}</div>` : '';
+  const karten = (a, ne) => liste(a, ne).map(o => { const t = `<div class="z1"><b>${esc(o.nr)}</b>${marke(o.ok ? 'Ohne Zähler' : 'Angefangen', 'warn')}</div><p>${esc([ART[o.typ]?.[0], raumName(o.raum)].filter(Boolean).join(', '))}</p><p class="mut">${esc(grundText(o))}</p>`; return a.rueck ? `<div class="karte ampel gelb">${t}</div>` : `<button class="karte ampel gelb" data-t="ohneAuf" data-uid="${o.uid}">${t}</button>`; }).join('');
+  const knopf = a => a.rueck || lese(a).typ.rwm ? '' : '<button class="b zweit" data-t="ohneNeu">Messstelle ohne Zähler</button>';
+  // Farbe und Zusatz in der Liste der Nutzeinheiten
+  function neFarbe(a, n) { const z = liste(a, n.id).length; return z ? { klasse: 'ampel gelb', text: ' · ' + z + (z === 1 ? ' Messstelle' : ' Messstellen') + ' ohne Zähler', marke: neWert(a, n).stat === 1 ? marke('Büro prüft', 'warn') : '' } : null; }
+  function seite() {
+    const o = jetzt(), n = neListe(auftrag()).find(x => x.id === hier().ne), w = neWert(auftrag(), n);
+    return kopf('Messstelle ohne Zähler', 'NE ' + n.id + (w.lage ? ' · ' + w.lage : '')) + `<main class="gitter"><section class="block">${wahl('typ', 'Was fehlt?', o.typ, ['300', '400', '100', '200'].map(k => [k, ART[k][0]]))}</section>
+    ${o.typ ? `<section class="block">${raumFeld('raum', o)}${wahl('grund', 'Warum geht es nicht?', o.grund, paare([...GRUND[o.typ], ANDERER]))}${o.grund === ANDERER ? feld('text', 'Kurz beschreiben', o.text, { max: 80 }) : ''}</section>
+    ${o.typ === '100' ? `<section class="block">${wahl('zug', 'Kommst du an den Heizkörper heran?', o.zug, [['ja', 'Ja'], ['nein', 'Nein']])}${o.zug === 'ja' ? `<p class="mut">Maße in cm, freiwillig. Damit hat das Büro die Heizleistung für die Schätzung.</p><div class="paar drei">${feld('b', 'Breite', o.b, { modus: 'decimal', max: 6 })}${feld('h', 'Höhe', o.h, { modus: 'decimal', max: 6 })}${feld('t', 'Tiefe', o.t, { modus: 'decimal', max: 6 })}</div>` : ''}</section>` : ''}
+    <section class="block">${wahl('nach', 'Lässt sich ein Zähler nachrüsten?', o.nach, Object.entries(NACH))}</section>
+    <section class="block">${fotoFeld(o.fotos, 'fotos', 'Foto der Stelle', 2, 'OZ')}</section>
+    <section class="block kompakt"><h2>Nummer ${esc(o.nr)}</h2><p class="mut">Vergibt die App. Das Büro legt damit den Schätzzähler in AbSys an.</p></section>` : ''}
+    <div id="ohnestand">${o.typ ? offen(fehlt(o)) : ''}</div><button class="link rot" data-t="ohneWeg">Messstelle löschen</button></main><footer><button class="b" data-t="ohneFertig">Übernehmen</button></footer>`;
+  }
+  const beruehrt = a => { const e = erfNe(a, hier().ne); e.datum = zeit(); e.stat ??= 0; e.code ??= ''; e.memo ??= ''; if (+e.stat === 1) e.stat = 0; };
+  function eingabe(f, v, fertig, text) {
+    const a = auftrag(), o = jetzt(); if (['b', 'h', 't'].includes(f)) v = v.replace(',', '.').replace(/[^\d.]/g, '');
+    if (f === 'typ' && o.typ !== v) { for (const k of ['grund', 'text', 'zug', 'b', 'h', 't', 'nach']) delete o[k]; }
+    o[f] = v; o.ok = false; beruehrt(a); if (f === 'grund' && v === GRUND[100][0]) o.nach = 'nein';
+    merke(a); if (!fertig) return; if (!text) { const y = scrollY; neuMalen(); return scrollTo(0, y); }
+    document.querySelector('#ohnestand').innerHTML = offen(fehlt(o));
+  }
+  const weg = (a, ne, o) => { const e = a.erf.ne[ne]; e.ohne = e.ohne.filter(x => x !== o); if (!e.ohne.length) delete e.ohne; for (const x of o.fotos || []) if (x?.f) loescheFoto(x.f); merke(a, true); };
+  const tun = {
+    ohneNeu: () => { const a = auftrag(), h = hier(), e = erfNe(a, h.ne), n = neListe(a).find(x => x.id === h.ne), o = { uid: uid(), nr: nummer(h.ne, n.geraete, e.ohne), fotos: [], ok: false }; (e.ohne ||= []).push(o); merke(a); h.y = scrollY; gehe({ s: 'ohne', a: a.id, ne: h.ne, uid: o.uid }); },
+    ohneAuf: t => { hier().y = scrollY; gehe({ s: 'ohne', a: hier().a, ne: hier().ne, uid: t.dataset.uid }); },
+    ohneFertig: () => { const a = auftrag(), o = jetzt(), f = fehlt(o); if (f.length) return melde('Fehlt noch: ' + f.join(', ') + '.', 'schlecht'); o.ok = true; merke(a, true); zurueck(); },
+    ohneWeg: () => { const a = auftrag(), h = hier(), o = jetzt(); if (!o.typ) return zurueck(); frage('Messstelle ' + o.nr + ' löschen?', 'Löschen', () => { weg(a, h.ne, o); zurueck(); }); },
+  };
+  // Nur geöffnet und nichts gewählt: beim Verlassen wieder entfernen
+  const raeume = () => { const o = jetzt(), a = auftrag(); if (!o || o.typ) return; const h = hier(), e = a.erf.ne[h.ne]; weg(a, h.ne, o); if (!e.geraete.length && !e.neu && e.datum == null && Object.keys(e).length === 1) { delete a.erf.ne[h.ne]; merke(a); } };
+  return { seiten: { ohne: seite }, tun, karten, knopf, neFarbe, eingabe, jetzt, raeume };
+}

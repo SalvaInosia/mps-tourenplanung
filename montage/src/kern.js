@@ -60,6 +60,7 @@ function knotenText(k) {
   const innen = k.c.map(knotenText).join('');
   return innen === '' ? kopf + '/>' : kopf + '>' + innen + '</' + k.t + '>';
 }
+import { befunde as ohneBefunde } from './ohne.js';
 export const xmlSchreiben = w => '<?xml version="1.0" encoding="UTF-8"?>' + knotenText(w);
 
 const kinder = (k, t) => k.c.filter(x => typeof x === 'object' && (!t || x.t === t));
@@ -649,7 +650,7 @@ export function pruefeAuftrag(auftrag, erf, nurNe, ohneGtw) {
   if (!ohneGtw) for (const g of erf.gtw || []) pruefeGtw(auftrag, erf, g).buero.forEach(x => r.push({ ne: '', nr: g.nr.slice(-8), ...x }));
   for (const [nr, n] of Object.entries(erf.ne || {})) {
     if (nurNe && !nurNe.includes(nr)) continue;
-    pruefeNe(auftrag, erf, nr).buero.forEach(x => r.push({ ne: nr, nr: '', ...x }));
+    pruefeNe(auftrag, erf, nr).buero.forEach(x => r.push({ ne: nr, nr: '', ...x })); ohneBefunde(n).forEach(x => r.push({ ne: nr, ...x }));
     for (const g of n.geraete || []) pruefeGeraet(auftrag, erf, nr, g).buero.forEach(x => r.push({ ne: nr, nr: kurzNr(g.nr || auftrag.ne.find(q => q.id === nr)?.geraete.find(q => q.id === g.id)?.NR), ...x }));
   }
   return r;

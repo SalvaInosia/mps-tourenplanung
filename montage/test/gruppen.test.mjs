@@ -25,7 +25,7 @@ test('Kein Zugang ist gelb und braucht ein Foto, Allgemeineinheit offen hält ni
 });
 test('Neuaufnahme verlangt den Heizraum, am Zählertausch ohne Wärmezähler bleibt er freiwillig', () => {
   const l = K.leseAuftrag(DEMO_AUFTRAG); assert.equal(G.heizraum(l, { ne: {} }).noetig, false); assert.deepEqual(G.abschluss(l, { ne: {} }), { fehler: [], buero: [] });
-  const n = K.leseAuftrag(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>9<')); assert.equal(G.abschluss(n, { ne: {} }).fehler.length, 3); let h = { en: [{ art: 'gas', einheit: 'kWh' }], fotos: foto, leer: true }; assert.match(texte(G.heizraum(n, { ne: {}, hzr: h })), /Trennung/); h.trenn = 'heiz'; assert.equal(G.heizraum(n, { ne: {}, hzr: h }).farbe, 'gruen');
+  const n = K.leseAuftrag(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>9<')); assert.equal(G.abschluss(n, { ne: {} }).fehler.length, 3); let h = { en: [{ art: 'gas', einheit: 'kWh' }], fotos: foto, leer: true }; assert.match(G.heizraum(n, { ne: {}, hzr: h }).rot.join(), /Wärmezähler für Warmwasser/); h.trenn = 'heiz'; assert.equal(G.heizraum(n, { ne: {}, hzr: h }).farbe, 'gruen');
   assert.equal(G.heizraum(n, { ne: {}, hzr: { ohne: true } }).farbe, 'gelb'); assert.equal(G.heizraum(n, { ne: {}, hzr: { weg: true } }).noetig, false); assert.equal(G.dabei(n, { ne: {} }, ['0001'], true), false); assert.equal(G.dabei(auf(''), { ne: {} }, ['2000'], true), true);
   const r = K.leseAuftrag(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>8<')); assert.equal(G.heizraum(r, { ne: {} }).noetig, false);
 });
@@ -44,4 +44,10 @@ test('Mehrere Energieträger, Wärmepumpe und Photovoltaik', () => {
   const f = G.hztFelder(n, { ne: {}, hzr: h }, null); assert.deepEqual([f.BRST_TXT, f.BRST_STD], ['Gas (m³) + Wärmepumpe (Strom) (kWh)', '']); assert.match(f.MEMO, /Erdgas 100 m³, Nur Heizung; Wärmepumpe.*eigener Zähler 55 kWh/);
   // Photovoltaik neben einer Gasheizung ist für die Wärmeabrechnung ohne Belang
   h.en.pop(); delete h.pvHeizt; delete h.pvEigen; assert.equal(r().farbe, 'gruen'); h.zusatz.bhkw = true; assert.equal(r().farbe, 'gelb'); h.zusatz = {}; h.en = [{ art: 'son', einheit: 'kWh' }]; assert.match(texte(r()), /ohne Bezeichnung/);
+});
+test('Neuaufnahme fragt nach dem Wärmezähler für Warmwasser, bis die Zähler es beantworten', () => {
+  const n = K.leseAuftrag(DEMO_AUFTRAG.replace('<TYP>2<', '<TYP>9<')), h = { fotos: foto, leer: true, en: [{ art: 'gas', einheit: 'kWh' }] }, r = () => G.heizraum(n, { ne: {}, hzr: h });
+  assert.match(r().rot.join(), /Gibt es einen Wärmezähler/); h.trenn = 'fehlt'; assert.match(r().rot.join(), /nachrüsten/); h.wwNach = 'ja'; assert.equal(r().farbe, 'gelb'); assert.match(texte(r()), /Warmwasser fehlt, nachrüsten möglich: ja/); h.trenn = 'heiz'; assert.equal(r().farbe, 'gruen');
+  // Zähler zugeordnet: eine frühere Antwort zählt nicht mehr
+  h.trenn = 'fehlt'; delete h.leer; h.zu = { u1: { art: 'ww' } }; const e = { hzr: h, ne: { '2000': { neu: true, name: 'Allgemein', lage: 'Keller', geraete: [{ art: 'neu', uid: 'u1', typ: '200', nr: '000007001', ok: true, hzww: '2', fotos: [] }] } } }; assert.equal(G.heizraum(n, e).farbe, 'gruen');
 });

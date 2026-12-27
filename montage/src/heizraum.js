@@ -48,7 +48,7 @@ export function baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, m
     <p><b>Zusätzlich vorhanden</b></p>${chips('zusatz', Object.entries(G.ZUSATZ), k => h.zusatz?.[k])}
     ${h.zusatz?.pv ? `<div class="energie"><h3>Photovoltaik</h3>${wahl('pvHeizt', 'Wird der Strom zum Heizen genutzt?', h.pvHeizt, Object.entries(G.PV_HEIZT))}${h.pvHeizt === 'ja' ? wahl('pvEigen', 'Eigener Zähler für diesen Anteil?', h.pvEigen, [['ja', 'Ja'], ['nein', 'Nein']]) + (h.pvEigen === 'ja' ? feld('pvStand', 'Zählerstand in kWh', h.pvStand, { modus: 'decimal' }) : '') : ''}</div>` : ''}
     ${feld('tempWW', 'Warmwassertemperatur in °C', h.tempWW, { modus: 'decimal', max: 5 })}
-    ${r.liste.some(z => z.typ === '200' && !z.zu) ? '' : t.klar ? `<p class="mut">Trennung Heizung und Warmwasser: ${esc(t.text)}.</p>` : wahl('trenn', 'Wie wird Warmwasser von Heizung getrennt?', h.trenn, Object.entries(G.TRENNUNG)) + (h.trenn === 'son' ? feld('trennText', 'Kurz beschreiben', h.trennText, { max: 100 }) : '')}
+    ${t.klar ? `<p class="mut">Trennung Heizung und Warmwasser: ${esc(t.text)}.</p>` : r.neuauf && G.wwFrage(lese(a), r.liste) ? wahl('trenn', 'Gibt es einen Wärmezähler für Warmwasser?', h.trenn, [['ja', 'Ja, erfassen'], ['fehlt', 'Nein'], ['heiz', 'Kein zentrales Warmwasser']]) + (h.trenn === 'fehlt' ? wahl('wwNach', 'Lässt er sich nachrüsten?', h.wwNach, [['ja', 'Ja'], ['nein', 'Nein'], ['unklar', 'Nicht klar']]) : h.trenn === 'heiz' ? '<p class="mut">Zum Beispiel Durchlauferhitzer in den Wohnungen.</p>' : '') : ''}
     ${fotoFeld(h.fotos, 'fotos', 'Fotos Heizraum (bis zu 4)', 4, 'HT')}${feld('memo', 'Bemerkung', h.memo, { mehr: 1 })}</section>${stand}</main>` + fuss;
   }
   const setzeZu = (a, z, x) => { const alt = z.zu; (daten(a).zu ||= {})[z.key] = { ...(x.g ? { g: +x.g } : {}), art: x.art, bez: x.bez ?? (alt?.art === x.art && !alt.g && !x.g ? alt.bez : '') ?? '', wohn: alt?.wohn || '' }; };
@@ -74,6 +74,7 @@ export function baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, m
   };
   function eingabe(f, v, fertig, text) {
     const a = auftrag(), h = daten(a), m = /^zu\.(.+)\.(bez|wohn)$/.exec(f), en = /^en\.(\w+)\.(\w+)$/.exec(f), ziffern = () => (v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v).replace(/[^\d.]/g, '');
+    if (f === 'trenn') { if (v === 'ja') { delete h.trenn; return tun.hzrNeu(); } delete h.wwNach; }
     if (en) { const x = h.en?.find(y => y.art === en[1]); if (x) x[en[2]] = en[2] === 'stand' ? ziffern() : v; } else if (m) { if (h.zu?.[m[1]]) h.zu[m[1]][m[2]] = v; } else if (f === 'leer') h.leer = v === '1'; else h[f] = v;
     if (['pvStand', 'tempWW'].includes(f)) h[f] = ziffern();
     merke(a); if (!fertig) return; if (!text) return zeige(a);
