@@ -90,7 +90,7 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
 - [ ] **Funkschlüssel: Hersteller Wassergeräte ergänzen** (Kürzel `WGN`, in `HERSTELLER` in `src/funk.js`).
   - Zwei Schlüsselarten: Masterkeys für alle Geräte und Schlüssel, deren erste 8 Stellen die Gerätenummer sind.
   - Eingabe: Fängt der Schlüssel mit der Gerätenummer an, trägt die App die Nummer selbst ein. Weicht eine eingetragene Nummer ab, warnt sie.
-  - Zu klären: Sind die übrigen 24 Stellen bei allen Geräten gleich? Dann genügt ein Eintrag als Muster (Gerätenummer + fester Teil), die App setzt den Schlüssel je Gerät selbst zusammen. Sonst Einzelschlüssel je Gerät per Liste.
+  - Die übrigen 24 Stellen sind nach erster Prüfung des Betriebs immer gleich. Ein Eintrag als Muster (Gerätenummer + fester Teil) genügt, die App setzt den Schlüssel je Gerät zusammen. Reihenfolge: Einzelschlüssel, Muster, Masterkeys. So fällt eine Ausnahme als „Schlüssel passt nicht“ auf. Das Muster ist genauso geheim wie ein Masterkey.
   - Bis dahin geht es über die Excel-/CSV-Liste mit `WGN` in der Spalte Hersteller.
 - [ ] **Hersteller von Hand ergänzen.**
   - In der Herstellerauswahl (App und Büro) der Punkt „Anderer Hersteller“ mit Feldern für Kürzel (genau 3 Buchstaben) und Name.
@@ -104,7 +104,14 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Reine Ablesung: Ablese-Datei aus AbSys laden, ausfüllen, zurückgeben. Vorher Aufbau an echten Hin- und Rückdateien prüfen und in der Testliegenschaft importieren.
   - Ablesung im Montageauftrag: Werte zunächst speichern und dem Büro zeigen. Nach AbSys nur, wenn es zur Liegenschaft eine Ablese-Datei gibt, denn der Rücklauf setzt auch das Ablesedatum der Nutzeinheit.
   - Später Werte per Funk vorschlagen (siehe „Funk mithören“).
-  - Zu klären: Haupt- oder Zwischenablesung? Liegt bei einem ausgefallenen Tausch meist schon ein Ableseauftrag in AbSys vor? Foto je Gerät Pflicht?
+  - Entschieden: nur Hauptablesung. Foto Pflicht nur bei Auffälligkeiten (Wert unplausibel, nicht ablesbar, Gerät fehlt), sonst freiwillig.
+  - Vorhanden: echte Hin- und Rückdateien der Hauptablesung (`HA-…XML`) in `xml_eingang`, Bereich `ablesung`. Je Gerät u. a. `STD_NEU`, `STD_AKT`, `VBR`, `ABL_DATE`, `ABL_CODE`, `ABL_MEMO`, `ABL_IMG_FILE`; Stichtag der Liegenschaft in `AL_STICHTAG`. Zuerst klären, welcher Stand zum Stichtag und welcher der aktuelle ist.
+  - Für Funk nutzen die Ablesenden heute Whitelisten der Hersteller-Software. Beispiel einer Whitelist und der zugehörigen Ergebnisdatei nötig.
+- [ ] **Funkwerte sicher nach AbSys übergeben.** Noch nicht gebaut und nicht nachgewiesen. Bedingungen vor dem ersten echten Einsatz:
+  - Zuordnung nur über Gerätenummer und Hersteller zu genau einem Gerät der geladenen Liegenschaft. Fremde, doppelte und unbekannte Nummern nie übernehmen, sondern auflisten.
+  - Übernommen wird nur ein Stichtagswert, dessen Datum zum Stichtag der Liegenschaft passt. Einheit und Nachkommastellen müssen zum Gerät in AbSys passen.
+  - Nichts überschreiben: Weicht ein Funkwert von einem schon erfassten Wert ab, entscheidet das Büro. Fehlende Geräte bleiben offen und werden gemeldet.
+  - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
 ### Weitere Punkte
 
