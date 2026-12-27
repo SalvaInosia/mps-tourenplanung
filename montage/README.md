@@ -108,13 +108,19 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Entschieden: nur Hauptablesung. Foto Pflicht nur bei Auffälligkeiten (Wert unplausibel, nicht ablesbar, Gerät fehlt), sonst freiwillig.
   - Vorhanden: echte Hin- und Rückdateien der Hauptablesung (`HA-…XML`) in `xml_eingang`, Bereich `ablesung`. Je Gerät u. a. `STD_NEU`, `STD_AKT`, `VBR`, `ABL_DATE`, `ABL_CODE`, `ABL_MEMO`, `ABL_IMG_FILE`; Stichtag der Liegenschaft in `AL_STICHTAG`. Zuerst klären, welcher Stand zum Stichtag und welcher der aktuelle ist.
   - Für Funk nutzen die Ablesenden heute Whitelisten der Hersteller-Software. Beispiel einer Whitelist und der zugehörigen Ergebnisdatei nötig.
+- [ ] **Funkabgleich bei der Montage.** Die Nummer aus Scan oder Eingabe wird mit den empfangenen Geräten verglichen.
+  - Grün: Nummer empfangen, Schlüssel passt, Wert plausibel zum Anfangsstand. Gelb: Nummer empfangen, aber Schlüssel fehlt, Geräteart weicht ab oder der Wert passt nicht. Rot: Nummer nach ausreichender Wartezeit nicht empfangen.
+  - Bei Rot ähnliche empfangene Nummern vorschlagen, die zu keinem anderen Gerät gehören (Zahlendreher, fehlende oder doppelte Ziffer, führende Null). Nie automatisch ändern, immer neu scannen oder am Gerät bestätigen.
+  - Beim Einscannen sofort prüfen, spätestens beim Abschluss der Nutzeinheit eine Liste „nicht empfangen“. Wartezeit je Hersteller beachten: Manche Geräte senden selten oder nur tagsüber, neue Geräte teils erst nach der Aktivierung.
+  - Sperrt den Abschluss nicht. Rot geht als Hinweis mit in die Freigabe im Büro.
 - [ ] **Funkwerte sicher nach AbSys übergeben.** Noch nicht gebaut und nicht nachgewiesen. Bedingungen vor dem ersten echten Einsatz:
   - Zuordnung nur über Gerätenummer und Hersteller zu genau einem Gerät der geladenen Liegenschaft. Fremde, doppelte und unbekannte Nummern nie übernehmen, sondern auflisten.
   - Übernommen wird nur ein Stichtagswert, dessen Datum zum Stichtag der Liegenschaft passt. Einheit und Nachkommastellen müssen zum Gerät in AbSys passen.
   - Nichts überschreiben: Weicht ein Funkwert von einem schon erfassten Wert ab, entscheidet das Büro. Fehlende Geräte bleiben offen und werden gemeldet.
   - Zuordnung nie an der Geräteart scheitern lassen: Kaltwasserzähler können als Warmwasser funken. Übernehmen, als Hinweis ans Büro.
   - Maßgeblich ist das Stichtagsdatum aus dem Gerät (`Billing Date Device`), nicht `Billing Date` der Engelmann-Software. Beide können abweichen.
-  - Liegt der Funkwert eines Wasserzählers unter dem letzten bekannten Stand, nicht übernehmen, sondern ans Büro (Initialwert des Moduls nicht gesetzt oder Zähler getauscht).
+  - Liegt der Funkwert eines Wasserzählers unter dem letzten Stand **desselben Geräts** (gleiche Nummer, `ABL_STD` aus AbSys), nicht übernehmen, sondern ans Büro. Die Spalte `Comment Meter BO` der Engelmann-Datei ist dafür ungeeignet, sie enthält vermutlich den Stand des ausgebauten Vorgängers.
+  - Übergabeweg: AbSys liest heute die CSV der Engelmann-Software direkt ein. Bevorzugt dieselbe Datei erzeugen (gleiche Spalten, Zahlen- und Datumsformate, Windows-1252). Vorher klären, welche Spalten AbSys auswertet und ob es Kaltwasserzähler annimmt, die als Warmwasser funken.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
