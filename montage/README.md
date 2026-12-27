@@ -80,6 +80,16 @@ Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mi
 
 ## Offen, später umsetzen
 
+### Korrekturen aus dem Praxistest
+
+Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
+
+- [ ] **Gerätesuche verbessern.**
+  - Heute: Die Suche in der Auftragsliste (`seiteListe`) und im Auftrag (`seiteAuftrag`) kennt nur die Gerätenummern aus der ursprünglichen AbSys-Datei. Es fehlen neu eingebaute und vor Ort aufgenommene Geräte, Gateways und nachträglich geänderte Namen. Nummern mit Leerzeichen oder führenden Nullen werden nicht vereinheitlicht. Ein Treffer öffnet nur den Auftrag oder die Nutzeinheit. Beide Suchfelder erscheinen erst ab 4 Aufträgen beziehungsweise 7 Nutzeinheiten.
+  - Soll: Alle Geräte finden, alte wie neue. Jeder Treffer nennt Gerät, Raum, Nutzeinheit, Adresse und Auftrag und öffnet direkt das Gerät. Von dort führt „Zurück“ in die Nutzeinheit, damit dort weitere Arbeiten erledigt werden können, und danach in den Auftrag.
+
+### Weitere Punkte
+
 - [ ] **Testimport Gateway und vorhandener Rauchmelder ohne Einbaudatum** in der Testliegenschaft, vor dem echten Einsatz.
 - [ ] **Heizkörper, zweite Stufe:** CMID in die Datei schreiben (`HKM_CMID`, erst nach Testimport), Bewertungsfaktor als Kontrollwert im Büro, Vorschlag der Formmerkmale aus dem Foto (nur mit Bestätigung, vorher an vorhandenen Fotos messen).
   - Bewertung kommt aus `HKB_T` im AbSys-Export zurück (TB07 Hersteller, TB08 Modell, TB09 CMID, TB10 Bewertungsfaktor, TB12 Leistung in Watt), Zuordnung über die Gerätenummer.
