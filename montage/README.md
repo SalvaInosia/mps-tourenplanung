@@ -120,7 +120,9 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Zuordnung nie an der Geräteart scheitern lassen: Kaltwasserzähler können als Warmwasser funken. Übernehmen, als Hinweis ans Büro.
   - Maßgeblich ist das Stichtagsdatum aus dem Gerät (`Billing Date Device`), nicht `Billing Date` der Engelmann-Software. Beide können abweichen.
   - Liegt der Funkwert eines Wasserzählers unter dem letzten Stand **desselben Geräts** (gleiche Nummer, `ABL_STD` aus AbSys), nicht übernehmen, sondern ans Büro. Die Spalte `Comment Meter BO` der Engelmann-Datei ist dafür ungeeignet, sie enthält vermutlich den Stand des ausgebauten Vorgängers.
-  - Übergabeweg: AbSys liest heute die CSV der Engelmann-Software direkt ein. Bevorzugt dieselbe Datei erzeugen (gleiche Spalten, Zahlen- und Datumsformate, Windows-1252). Vorher klären, welche Spalten AbSys auswertet und ob es Kaltwasserzähler annimmt, die als Warmwasser funken.
+  - Übergabeweg: AbSys liest heute die CSV der Engelmann-Software direkt ein. Bevorzugt dieselbe Datei erzeugen (gleiche Spalten, Zahlen- und Datumsformate, Windows-1252). Vorher klären, welche Spalten AbSys auswertet.
+  - **Medium Code:** AbSys braucht `0x07` für Kaltwasser. Funkt ein Kaltwasserzähler als Warmwasser (`0x06`), ändert das Büro den Code heute von Hand in der CSV. Die App setzt ihn selbst, aber nur, wenn die Nummer in der Liegenschaft als Kaltwasserzähler geführt wird, nie pauschal für alle `0x06`. Rohdaten bleiben unverändert, die Zahl der Korrekturen wird angezeigt.
+  - Übergangslösung im Büro (eigener kleiner Punkt): Engelmann-CSV laden, Medium Code anhand der Geräteliste in derselben Datei korrigieren, fehlende Geräte und ähnliche Nummern anzeigen, korrigierte CSV speichern.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
