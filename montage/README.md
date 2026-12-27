@@ -79,6 +79,10 @@ Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mi
 - **Geprüft:** 203 unverschlüsselte Qundis-Geräte (Heizkostenverteiler und Wasserzähler) aus einer echten Ablesung lesen sich genauso wie in der Engelmann-Software, Stand, Stichtag und Stichtagswert. Verschlüsselte Geräte sind daran noch nicht geprüft.
 - **Noch nicht mit echtem Empfänger erprobt.** Die Schnittstelle des Sontex 637 ist nicht öffentlich beschrieben. Erkennt die App nichts, hilft der Mitschnitt auf der Seite. Das Format von Müller ist ungeprüft, S-Mode und 433 MHz empfängt der 637 nicht.
 
+## Funkablesung: Engelmann-CSV vorbereiten
+
+Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browser. Wasserzähler, die mit anderem Medium Code funken als in der Liegenschaft geführt, stehen in der CSV leer in der eigenen Liste und mit Wert unter den unbekannten Geräten. Das Werkzeug setzt die Messwerte in die eigene Zeile, behält deren Medium Code (Kaltwasser `0x07`) und entfernt die doppelte Zeile. Alle anderen Zeilen bleiben Byte für Byte gleich, auch Rohdaten und `Device Type`. Mehrdeutiges wird nur gemeldet: doppelte Nummern, andere Geräteklasse, fehlender Schlüssel, abweichender Stichtag, leere Spalte `Billing Value`. Zu nicht empfangenen Geräten nennt es ähnliche unbekannte Nummern.
+
 ## Offen, später umsetzen
 
 ### Korrekturen aus dem Praxistest
@@ -124,7 +128,7 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - **Medium Code:** AbSys braucht `0x07` für Kaltwasser. Funkt ein Kaltwasserzähler als Warmwasser (`0x06`), ändert das Büro den Code heute von Hand in der CSV. Die App setzt ihn selbst, aber nur, wenn die Nummer in der Liegenschaft als Kaltwasserzähler geführt wird, nie pauschal für alle `0x06`. Rohdaten bleiben unverändert, die Zahl der Korrekturen wird angezeigt.
   - Heute wird die CSV deshalb zweimal eingelesen, einmal mit `0x06` und einmal mit `0x07`. Ziel ist **ein** Einlesen. Achtung: Ein Kaltwasserzähler, der als Warmwasser funkt, steht doppelt in der Datei, als leere eigene Zeile (`0x07`) und mit Wert unter den unbekannten Geräten (`0x06`). Die Werte gehören in die eigene Zeile, die zweite entfällt. Mit einem Testimport prüfen.
   - Beim Ablesen vor Ort zählt nur die Nummer: Wert anzeigen, dazu der Hinweis „Funkt als Warmwasser, geführt als Kaltwasser“. Der Monteur bestätigt am Gerät, ob wirklich Kaltwasser anliegt, denn per Funk ist eine falsche Kennung nicht von einem vertauschten Zähler zu unterscheiden.
-  - Übergangslösung im Büro (eigener kleiner Punkt): Engelmann-CSV laden, Medium Code anhand der Geräteliste in derselben Datei korrigieren, fehlende Geräte und ähnliche Nummern anzeigen, korrigierte CSV speichern.
+  - Übergangslösung ist gebaut: Büro, Reiter „Funkablesung“. Offen: Testimport einer korrigierten Datei in AbSys und Vergleich mit einer von Hand umgestellten.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 

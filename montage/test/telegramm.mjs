@@ -19,3 +19,8 @@ const zwei = c => [c >> 8, c & 255];
 export const formatA = t => { const b = [...t.slice(0, 10), ...zwei(crc(t.slice(0, 10)))]; for (let i = 10; i < t.length; i += 16) { const s = t.slice(i, i + 16); b.push(...s, ...zwei(crc(s))); } return Uint8Array.from(b); };
 export const formatB = t => { const b = [...t]; b[0] = t.length + 1; return Uint8Array.from([...b, ...zwei(crc(Uint8Array.from(b)))]); };
 export const slip = t => Uint8Array.from([0xc0, 1, 9, ...[...t].flatMap(x => x === 0xc0 ? [0xdb, 0xdc] : x === 0xdb ? [0xdb, 0xdd] : [x]), 0xc0]);
+// Ablesedatei im Aufbau der Engelmann-Software, verkürzt und erfunden: [eigen, Nummer, Medium, Hersteller, Wert, Stichtag]
+export const ABL_KOPF = ['Number Building Unit', 'Description Building Unit', 'Number Meter', 'Unit Number', 'Unit Description', 'Comment Meter BO', 'Medium Code', 'Telegram Type', 'Billing Date', 'Billing Value', 'Billing Date Device', 'Billing Value Device', 'Billing Unit Device', 'Raw Data'];
+export function ablCsv(l = [[1, '55000001', '0x06', 'QDS', '1,5'], [1, '55000002', '0x07', '', ''], [1, '01660208', '0x08', '', ''], [0, '55000002', '0x06', 'QDS', '12,345'], [0, '16602608', '0x08', 'QDS', '7'], [0, '99000001', '0x06', 'QDS', '3,2']]) {
+  const t = [ABL_KOPF, ...l.map(([e, nr, m, h, w, d = '31.12.2025']) => [e ? 'L1' : '100', e ? 'Musterweg 1' : 'Unbekannte Nutzeinheit', nr, e ? '0001' : '', e ? 'EG Müller' : '', '0', m, h, '31.12.2025', w, w && d, w, w && 'm³ Volumen', h && 'AB' + nr, ...(h ? ['zusatz'] : [])])].map(z => z.join(';')).join('\r\n') + '\r\n'; return Uint8Array.from(t, c => c.charCodeAt(0));
+}
