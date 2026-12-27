@@ -87,6 +87,11 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
 - [ ] **Gerätesuche verbessern.**
   - Heute: Die Suche in der Auftragsliste (`seiteListe`) und im Auftrag (`seiteAuftrag`) kennt nur die Gerätenummern aus der ursprünglichen AbSys-Datei. Es fehlen neu eingebaute und vor Ort aufgenommene Geräte, Gateways und nachträglich geänderte Namen. Nummern mit Leerzeichen oder führenden Nullen werden nicht vereinheitlicht. Ein Treffer öffnet nur den Auftrag oder die Nutzeinheit. Beide Suchfelder erscheinen erst ab 4 Aufträgen beziehungsweise 7 Nutzeinheiten.
   - Soll: Alle Geräte finden, alte wie neue. Jeder Treffer nennt Gerät, Raum, Nutzeinheit, Adresse und Auftrag und öffnet direkt das Gerät. Von dort führt „Zurück“ in die Nutzeinheit, damit dort weitere Arbeiten erledigt werden können, und danach in den Auftrag.
+- [ ] **Funkschlüssel: Hersteller Wassergeräte ergänzen** (Kürzel `WGN`, in `HERSTELLER` in `src/funk.js`).
+  - Zwei Schlüsselarten: Masterkeys für alle Geräte und Schlüssel, deren erste 8 Stellen die Gerätenummer sind.
+  - Eingabe: Fängt der Schlüssel mit der Gerätenummer an, trägt die App die Nummer selbst ein. Weicht eine eingetragene Nummer ab, warnt sie.
+  - Zu klären: Sind die übrigen 24 Stellen bei allen Geräten gleich? Dann genügt ein Eintrag als Muster (Gerätenummer + fester Teil), die App setzt den Schlüssel je Gerät selbst zusammen. Sonst Einzelschlüssel je Gerät per Liste.
+  - Bis dahin geht es über die Excel-/CSV-Liste mit `WGN` in der Spalte Hersteller.
 
 ### Weitere Punkte
 
