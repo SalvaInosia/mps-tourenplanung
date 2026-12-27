@@ -92,6 +92,11 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eingabe: Fängt der Schlüssel mit der Gerätenummer an, trägt die App die Nummer selbst ein. Weicht eine eingetragene Nummer ab, warnt sie.
   - Zu klären: Sind die übrigen 24 Stellen bei allen Geräten gleich? Dann genügt ein Eintrag als Muster (Gerätenummer + fester Teil), die App setzt den Schlüssel je Gerät selbst zusammen. Sonst Einzelschlüssel je Gerät per Liste.
   - Bis dahin geht es über die Excel-/CSV-Liste mit `WGN` in der Spalte Hersteller.
+- [ ] **Hersteller von Hand ergänzen.**
+  - In der Herstellerauswahl (App und Büro) der Punkt „Anderer Hersteller“ mit Feldern für Kürzel (genau 3 Buchstaben) und Name.
+  - Der neue Hersteller gilt danach für alle, erscheint in der Auswahl, wird beim Excel-Import am Kürzel und am Namen erkannt und beim Mithören mit Namen angezeigt. Dafür braucht es eine kleine Tabelle in der Datenbank (Kürzel, Name, wer, wann).
+  - Doppelte Kürzel verhindern. Umbenennen und löschen nur im Büro, löschen nur ohne gespeicherte Schlüssel.
+  - Hilfe beim Kürzel: „Funk mithören“ zeigt bei unbekannten Herstellern das empfangene Kürzel, von dort direkt übernehmen.
 
 ### Weitere Punkte
 
