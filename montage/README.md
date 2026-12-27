@@ -158,6 +158,9 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
+- **Trennung Warmwasser einfacher fragen** (in Abstimmung): „Gibt es einen Wärmezähler für Warmwasser?“ Nein bei zentralem Warmwasser = gelb.
+- **Schätzzähler** (in Abstimmung): „Keine Erfassung über Zähler möglich“ je Medium mit Grund und Foto, Wohnung gelb, Liste im Büro. In AbSys Gerätetyp „dauerhafte Schätzung“ mit virtueller Nummer, vorn „S“. Einspielen per XML erst nach dem Testimport.
+- **Büro-Seite in der Tourenplanung** (in Abstimmung): eingebunden wie QuickOffer, bleibt auch allein lauffähig.
 - [ ] **Heizraum nach AbSys** (gebaut, noch nicht freigegeben, siehe „Heizraum und Nutzergruppen“). Testimport in der Testliegenschaft nötig, es gibt keinen ausgefüllten Rückläufer als Vorlage. Zu prüfen: Kommen Trennung, Zähler, Brennstoff, Grundkosten, Bemerkung und Fotos an? Bei zwei Wärmezählern: Steht Heizung in `HZT_ME1` und Warmwasser in `HZT_ME2`?
 - [ ] **Inbetriebnahmeprotokoll Wärmezähler (PTB TR K 9)** (eigene Freigabe nötig). AbSys hat `WMZ_PROT` und das Datenblatt `WMZ_SPLIT_PROT`. Bekanntes vorbelegen, Unterschrift des Monteurs, PDF für die Akte. Feldumfang gegen die aktuelle Richtlinie prüfen, Testimport nötig.
 

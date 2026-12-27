@@ -32,7 +32,7 @@ export function baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, m
   }
   const hinweise = r => (r.rot.length ? `<div class="tipp schlecht"><b>Noch zu tun</b><ul>${r.rot.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '') + (r.gelb.length ? `<div class="tipp warn"><b>Geht als Hinweis ins Büro</b><ul>${r.gelb.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : '');
   function seite() {
-    const a = auftrag(), h = a.erf.hzr || {}, r = lage(a), zu = !!a.rueck, stern = r.neuauf ? '' : ' (freiwillig)', t = G.trennung(lese(a), r.liste, h), kopfz = kopf('Heizraum', lese(a).anlage.AL_STREET || lese(a).kopf.NR, ampel(r));
+    const a = auftrag(), h = a.erf.hzr || {}, r = lage(a), zu = !!a.rueck, stern = r.neuauf ? '' : ' (freiwillig)', t = G.trennung(lese(a), r.liste, {}), kopfz = kopf('Heizraum', lese(a).anlage.AL_STREET || lese(a).kopf.NR, ampel(r));
     const stand = `<div id="hzrstand" class="stapel">${hinweise(r)}</div>`, buero = zu ? hinweise(r) : '';
     if (zu) return kopfz + `<main>${buero}${r.liste.filter(z => z.zu).map(z => `<section class="block"><b>${esc(z.nr)}</b><p>${esc(z.zu.art === '?' ? 'Zuordnung nicht klar' : G.gruppenName(z.zu))}</p></section>`).join('') || (r.gelb.length ? '' : '<p class="leer">Keine Angaben zum Heizraum.</p>')}</main>`;
     const fuss = `<footer><button class="b" data-t="zurueck">${r.rot.length ? 'Zum Auftrag' : 'Fertig'}</button></footer>`;
@@ -48,7 +48,7 @@ export function baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, m
     <p><b>Zusätzlich vorhanden</b></p>${chips('zusatz', Object.entries(G.ZUSATZ), k => h.zusatz?.[k])}
     ${h.zusatz?.pv ? `<div class="energie"><h3>Photovoltaik</h3>${wahl('pvHeizt', 'Wird der Strom zum Heizen genutzt?', h.pvHeizt, Object.entries(G.PV_HEIZT))}${h.pvHeizt === 'ja' ? wahl('pvEigen', 'Eigener Zähler für diesen Anteil?', h.pvEigen, [['ja', 'Ja'], ['nein', 'Nein']]) + (h.pvEigen === 'ja' ? feld('pvStand', 'Zählerstand in kWh', h.pvStand, { modus: 'decimal' }) : '') : ''}</div>` : ''}
     ${feld('tempWW', 'Warmwassertemperatur in °C', h.tempWW, { modus: 'decimal', max: 5 })}
-    ${r.liste.some(z => z.typ === '200' && !z.zu) ? '' : t.klar && !h.trenn ? `<p class="mut">Trennung Heizung und Warmwasser: ${esc(t.text)}.</p>` : wahl('trenn', 'Wie wird Warmwasser von Heizung getrennt?', h.trenn, Object.entries(G.TRENNUNG)) + (h.trenn === 'son' ? feld('trennText', 'Kurz beschreiben', h.trennText, { max: 100 }) : '')}
+    ${r.liste.some(z => z.typ === '200' && !z.zu) ? '' : t.klar ? `<p class="mut">Trennung Heizung und Warmwasser: ${esc(t.text)}.</p>` : wahl('trenn', 'Wie wird Warmwasser von Heizung getrennt?', h.trenn, Object.entries(G.TRENNUNG)) + (h.trenn === 'son' ? feld('trennText', 'Kurz beschreiben', h.trennText, { max: 100 }) : '')}
     ${fotoFeld(h.fotos, 'fotos', 'Fotos Heizraum (bis zu 4)', 4, 'HT')}${feld('memo', 'Bemerkung', h.memo, { mehr: 1 })}</section>${stand}</main>` + fuss;
   }
   const setzeZu = (a, z, x) => { const alt = z.zu; (daten(a).zu ||= {})[z.key] = { ...(x.g ? { g: +x.g } : {}), art: x.art, bez: x.bez ?? (alt?.art === x.art && !alt.g && !x.g ? alt.bez : '') ?? '', wohn: alt?.wohn || '' }; };
