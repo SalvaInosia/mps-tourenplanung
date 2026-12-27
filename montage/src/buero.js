@@ -2,7 +2,8 @@
 import * as K from './kern.js';
 import * as S from './server.js';
 import { liesDatei, rateSpalten, werteAus } from './tabelle.js';
-import { bereite, mediumName } from './ablesung.js';
+import { bereite } from './ablesung.js';
+import { ergebnis, sichere, korrName } from './ablansicht.js';
 import * as FK from './schluessel.js';
 import { herstName } from './funk.js';
 import { fmLesen, merkmale, fmName } from './formen.js';
@@ -33,16 +34,7 @@ function artListe() {
 }
 const artLade = async ops => { const l = await S.artikelAbgleich(ops || [], null); Z.art = Array.isArray(l) ? l : []; if (Z.tab === 'artikel') $('#artliste').innerHTML = artListe(); };
 // Funkablesung: CSV der Engelmann-Software für das Einlesen in AbSys vorbereiten. Die Datei bleibt im Browser.
-const ablHtml = () => `<main><section class="block"><h2>Engelmann-CSV für AbSys vorbereiten</h2><p>Setzt Zähler, die mit einem anderen Medium Code funken, in die eigene Liste. Kaltwasserzähler bekommen dabei 0x07. Den ersten Import bitte in der Testliegenschaft prüfen.</p><label class="b ${Z.abl ? 'zweit' : ''} datei">${Z.abl ? 'Andere Datei auswählen' : 'CSV auswählen'}<input type="file" accept=".csv,.txt" data-ablesung></label><p class="mut">Die Datei bleibt auf diesem Rechner und wird nirgends gespeichert.</p></section>${Z.abl ? ablErgebnis(Z.abl) : ''}</main>`;
-const ablWo = x => `<b>${esc(x.nr)}</b> <span class="mut">${esc([x.einheit && 'NE ' + x.einheit, x.wer].filter(Boolean).join(', '))}</span>`;
-const ablTeil = (t, l, f, hinweis = '') => l.length ? `<section class="block"><h2>${t} (${l.length})</h2>${hinweis && `<p class="mut">${hinweis}</p>`}<ul class="abl">${l.map(x => `<li>${ablWo(x)}<br>${f(x)}</li>`).join('')}</ul></section>` : '';
-const ablErgebnis = ({ name, r }) => `<section class="block"><h2>${esc(name)}</h2><dl class="zahlen"><dt>Geräte in der eigenen Liste</dt><dd>${r.eigen}</dd><dt>Davon mit Wert</dt><dd>${r.gelesen}</dd><dt>Durch die Korrektur dazugekommen</dt><dd>${r.korrigiert.length}</dd><dt>Nicht empfangen</dt><dd>${r.fehlt.length}</dd><dt>Unbekannte Geräte, unverändert</dt><dd>${r.fremd - r.korrigiert.length}</dd></dl>${r.korrigiert.length ? '<button class="b" data-t="ablSpeichern">Korrigierte CSV speichern</button>' : '<div class="tipp">Hier ist nichts zu korrigieren. Die Datei kann so eingelesen werden.</div>'}</section>
-  ${ablTeil('Bitte prüfen', r.pruefen, x => esc(x.text) + '. Nicht übernommen.')}
-  ${ablTeil('Nicht empfangen', r.fehlt, x => x.vorschlag.length ? `Ähnlich, aber unbekannt: <b>${x.vorschlag.map(esc).join(', ')}</b>. Bitte die Nummer am Gerät prüfen.` : 'Keine ähnliche Nummer empfangen.')}
-  ${ablTeil('Empfangen, aber ohne Wert', r.verschluesselt, () => 'Vermutlich fehlt der Schlüssel in der Engelmann-Software.')}
-  ${ablTeil('Spalte „Billing Value“ ist leer', r.leer, x => `Im Gerät steht zum ${esc(x.datum)}: <b>${esc(x.wert)} ${esc(x.mass)}</b>`, 'Nicht geändert. Bitte nach dem Einlesen nachsehen, ob der Wert in AbSys steht.')}
-  ${ablTeil('Anderer Stichtag im Gerät', r.datum, x => `Datei ${esc(x.soll)}, Gerät ${esc(x.ist)}`)}
-  ${ablTeil('Korrigiert', r.korrigiert, x => `${esc(mediumName(x.von))} (${esc(x.von)}) → <b>${esc(mediumName(x.medium))} (${esc(x.medium)})</b>, ${esc(x.datum)}: <b>${esc(x.wert)} ${esc(x.mass)}</b>`)}`;
+const ablHtml = () => `<main><section class="block"><h2>Engelmann-CSV für AbSys vorbereiten</h2><p>Setzt Zähler, die mit einem anderen Medium Code funken, in die eigene Liste. Kaltwasserzähler bekommen dabei 0x07. Den ersten Import bitte in der Testliegenschaft prüfen.</p><label class="b ${Z.abl ? 'zweit' : ''} datei">${Z.abl ? 'Andere Datei auswählen' : 'CSV auswählen'}<input type="file" accept=".csv,.txt" data-ablesung></label><p class="mut">Die Datei bleibt auf diesem Rechner und wird nirgends gespeichert.</p></section>${Z.abl ? ergebnis(Z.abl) : ''}</main>`;
 // Funkschlüssel: Masterkeys je Hersteller und Einzelschlüssel je Gerät. Vollständig kommen sie nie wieder auf den Bildschirm.
 const funkHtml = () => `<main><div class="zweiblock">${FK.formHtml()}<section class="block"><h2>Aus Datei laden</h2><p>Excel (.xlsx) oder CSV. Mit Gerätenummer wird es ein Einzelschlüssel, ohne Gerätenummer ein Masterkey des Herstellers.</p><label class="b zweit datei">Datei auswählen<input type="file" accept=".xlsx,.csv,.txt" data-funkimport></label><p class="mut">Die Schlüsselspalte in Excel als Text formatieren, sonst verändert Excel die Schlüssel. Fehlerhafte Zeilen zeigt die Vorschau.</p></section></div><section class="block"><h2>Gespeichert</h2><div id="funkda">${funkDa()}</div></section></main>`;
 function funkDa() {
@@ -98,7 +90,7 @@ const TUN = {
   artWeg: t => { const x = Z.art[+t.dataset.i]; if (confirm('Artikel „' + (Z.geraete.get(x.k) || x.k) + '“ aus dieser Liegenschaft entfernen?')) artLade([{ a: x.a, t: x.t, w: x.w, k: x.k, was: 'weg' }]).catch(e => melde(e.message, 'schlecht')); },
   fkeyNeu: async t => { let x; try { x = FK.liesForm(); } catch (e) { return melde(e.message, 'schlecht'); } t.disabled = true; try { let r = await S.funkSetzen([x], false); if (r.abweichend?.length && confirm('Für Gerät ' + x.nr + ' ist schon ein anderer Schlüssel gespeichert. Ersetzen?')) r = await S.funkSetzen([x], true); melde(FK.gespeichert(x, r), 'gut'); $('#fkK').value = $('#fkInfo').textContent = ''; await funkLade(); } catch (e) { melde(e.message, 'schlecht'); } finally { t.disabled = false; } },
   fkeyWeg: async t => { if (!confirm('Schlüssel „' + t.dataset.n + '“ löschen? Er lässt sich danach nicht wiederherstellen.')) return; try { await S.funkWeg(+t.dataset.id); await funkLade(); melde('Gelöscht.', 'gut'); } catch (e) { melde(e.message, 'schlecht'); } },
-  ablSpeichern: () => { const m = Z.abl.name.match(/^(.*?)((?:\.(?:csv|txt))*)$/i), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Z.abl.r.bytes], { type: 'text/csv' })); a.download = m[1] + '_korrigiert.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); },
+  ablSpeichern: () => sichere(Z.abl.r.bytes, korrName(Z.abl.name)),
   impZu: () => { Z.imp = null; $('#blatt').close(); $('#blatt').innerHTML = ''; },
   impLos: async t => {
     t.disabled = true; const { r, sp, h, i, blaetter, ers } = Z.imp, s = { neu: 0, gleich: 0, ersetzt: 0, abweichend: [] };

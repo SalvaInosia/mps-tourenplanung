@@ -6,6 +6,7 @@ import { scanne } from './scan.js';
 import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
 import { baueFunk } from './funkseite.js';
 import { funkNr } from './funk.js';
+import { baueAblesung } from './ablseite.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
@@ -160,7 +161,7 @@ function seiteListe() {
   <main>${!Z.stamm || Z.stamm.beispiel ? `<div class="tipp warn"><b>Gerätekatalog fehlt.</b> Ohne Stammdaten gibt es keine Räume, Codes und Gerätetypen. <button class="link" data-t="einst">Jetzt laden</button></div>` : ''}${!Z.einst.monteurNr ? `<div class="tipp warn"><b>Monteur-Nummer fehlt.</b> Sie wird für den Rücklauf an AbSys gebraucht. <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${Z.auftraege.length > 3 ? `<input class="suche" data-suche placeholder="Adresse, Auftrag, Name oder Gerätenummer" value="${esc(Z.suche)}">` : ''}
   <div id="treffer">${aktiv.map(karte).join('') || (q ? '<p class="leer">Nichts gefunden.</p>' : `<div class="leer"><p>Keine offenen Aufträge auf diesem Gerät.</p><button class="b" data-t="demo">Beispielauftrag ausprobieren</button></div>`)}${weg.length ? `<h2>Abgeschlossen</h2>${weg.map(karte).join('')}` : ''}</div>
-  <label class="b zweit datei">Auftrag aus XML-Datei laden<input type="file" accept=".xml,text/xml,application/xml" multiple data-xml></label></main>`;
+  <label class="b zweit datei">Auftrag aus XML-Datei laden<input type="file" accept=".xml,text/xml,application/xml" multiple data-xml></label><button class="b zweit" data-t="abl">Funkablesung prüfen (CSV)</button></main>`;
 }
 
 // ───────────────────────── Seite: Auftrag ─────────────────────────
@@ -177,6 +178,7 @@ function seiteAuftrag() {
   ${lese(a).ne.length > 6 ? `<input class="suche" data-nesuche placeholder="Nutzeinheit, Name oder Gerätenummer" value="${esc(hier().q || '')}">` : ''}
   <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n); return `<button class="karte ne" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
   ${gtwHtml(a)}
+  <button class="b zweit" data-t="abl">Funkablesung</button>
   ${a.rueck ? '' : `<button class="b zweit" data-t="neNeu">Nutzeinheit hinzufügen</button>${feld('memo', 'Bemerkung zum Auftrag', a.erf.memo, { mehr: 1 })}`}</main>${a.rueck ? '' : `<footer><button class="b" data-t="abschluss">Auftrag abschließen</button></footer>`}`;
 }
 // ───────────────────────── Artikel der Liegenschaft: Vorauswahl und Schnellerfassung ─────────────────────────
@@ -460,9 +462,15 @@ function funkEigene() {
   return m;
 }
 const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
+const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, lese, neListe, neWert, raumName, bund: FUNK.bund, oeffne: (a, ne, id, uid) => {
+  // Zuerst die Nutzeinheit auf den Weg legen, dann das Gerät: „Zurück“ führt so in die Einheit
+  hier().y = scrollY; gehe({ s: 'ne', a, ne }); if (auftrag().rueck) return;
+  // Nur wenn die Einheit das Gerät schon anbietet, sonst fehlen dort noch Name oder Lage
+  document.querySelector(id ? `[data-t=geraet][data-id="${CSS.escape(id)}"]` : `[data-t=geraetNeu][data-uid="${CSS.escape(uid)}"]`)?.click();
+} });
 
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { ...FUNK.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
+const SEITEN = { ...FUNK.seiten, ...ABL.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -736,7 +744,7 @@ const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
-  ...FUNK.tun,
+  ...FUNK.tun, ...ABL.tun,
   zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
   demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_AUFTRAG, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); male(); },
@@ -878,7 +886,7 @@ const TUN = {
   wiederAuf: () => frage('Auftrag wieder öffnen? Beim nächsten Abschluss entsteht ein neuer Rücklauf.', 'Öffnen', async () => { const a = auftrag(); delete a.rueck; await merke(a, true); male(); }),
   weg: () => { const a = auftrag(); frage(a.rueck?.status === 'wartet' ? 'Dieser Rücklauf wurde noch NICHT gesendet. Trotzdem samt Fotos löschen?' : 'Auftrag und Fotos von diesem Gerät löschen?', 'Löschen', async () => { Z.auftraege = Z.auftraege.filter(x => x !== a); await DB.loescheAuftrag(a.id); Z.weg = [{ s: 'liste' }]; male(); }); },
   anmelden: async t => { t.disabled = true; try { await S.anmelden($('[data-f=email]').value.trim(), $('[data-f=pass]').value); await holen(); } catch (e) { melde(e.message, 'schlecht'); t.disabled = false; } },
-  abmelden: async () => { await S.abmelden(); Z.ich = null; await DB.setzeWert('ich', null); await FUNK.wirf(); male(); },
+  abmelden: async () => { await S.abmelden(); Z.ich = null; await DB.setzeWert('ich', null); await FUNK.wirf(); ABL.wirf(); male(); },
 };
 export function scanErgebnis(g, z, roh, rwm) {
   if (hier().s === 'gtw') {

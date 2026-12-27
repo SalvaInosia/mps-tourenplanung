@@ -86,6 +86,8 @@ export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
   const ladeListe = async () => { X.liste = await S.funkListe(''); if (hier().s === 'fkey' && !$('#fkK')?.value) male(); };
   return {
     seiten: { funk: seiteFunk, fkey: seiteFkey }, wirf,
+    // Schlüssel für bestimmte Geräte, ohne Netz nur die schon auf dem Handy gespeicherten
+    bund: async nrn => { X.bund = await DB.wert('funkBund').catch(() => null) || X.bund; await ladeBund(nrn).catch(() => {}); return X.bund; },
     // Beim Laden der Aufträge: Schlüssel auffrischen, aber nur auf Handys, die Funk benutzen
     auffrischen: async () => { if (await DB.wert('funkBund')) await ladeBund(); },
     tun: {

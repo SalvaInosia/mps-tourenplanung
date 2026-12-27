@@ -22,9 +22,12 @@ export function bereite(bytes) {
   const stueck = t.split('\n'), H = teile(stueck[0].replace(/^\u00ef\u00bb\u00bf/, '').replace(/\r$/, '')), S = {};
   for (const [k, n] of Object.entries(FELD)) { S[k] = H.indexOf(n); if (S[k] < 0) throw new Error('Das ist keine Ablesedatei der Engelmann-Software, die Spalte „' + n + '“ fehlt.'); }
   const zeilen = stueck.map((roh, i) => { if (!i || !roh.trim()) return null; const f = teile(roh.replace(/\r$/, '')); if (f.length < H.length) throw new Error('Zeile ' + (i + 1) + ' ist unvollständig. Die Datei wurde vermutlich verändert, bitte neu exportieren.'); const w = k => f[S[k]].trim(); return { i, f, cr: roh.endsWith('\r'), nr: w('nr'), medium: w('medium').toLowerCase(), art: w('art'), wert: w('gWert') || w('wert'), datum: w('gDatum') || w('datum'), fremd: /^Unbekannte/i.test(w('gruppe')) || !w('einheit') && !w('wer') }; }).filter(Boolean);
+  const O = Object.fromEntries([['volumen', 'Actual Volume'], ['mass', 'Actual Unit Volume'], ['energie', 'Actual Energy / HCA'], ['einheit', 'Actual Unit'], ['roh', 'Raw Data']].map(([k, n]) => [k, H.indexOf(n)])), wahl = (z, k) => O[k] < 0 ? '' : z.f[O[k]].trim();
+  // Alles, was empfangen wurde, für den Abgleich mit einem Auftrag
+  const geraete = zeilen.filter(z => z.art).map(z => { const v = wahl(z, 'volumen'), en = wahl(z, 'einheit'), m = lesbar(v ? wahl(z, 'mass') : en); return { nr: z.nr, medium: z.medium, fremd: z.fremd, stand: v || (en ? wahl(z, 'energie') : ''), einheit: /^Einheiten des Heiz/.test(m) ? 'Einh.' : m, wert: z.wert, datum: z.wert && z.datum, roh: /^[0-9A-F]{22,}$/i.test(wahl(z, 'roh')) ? wahl(z, 'roh') : '' }; });
   const eigen = zeilen.filter(z => !z.fremd), fremd = zeilen.filter(z => z.fremd), anzahl = new Map(), nach = new Map(); for (const z of eigen) anzahl.set(z.nr, (anzahl.get(z.nr) || 0) + 1); for (const z of fremd) if (z.art) nach.set(z.nr, [...(nach.get(z.nr) || []), z]);
   const zeig = z => ({ nr: z.nr, einheit: z.f[S.einheit].trim(), wer: lesbar(z.f[S.wer].trim()), medium: z.medium }), mass = z => lesbar(z.f[S.gEinheit]).startsWith('m³') ? 'm³' : '';
-  const r = { eigen: eigen.length, fremd: fremd.length, gelesen: 0, korrigiert: [], pruefen: [], fehlt: [], verschluesselt: [], datum: [], leer: [] }, weg = new Set();
+  const r = { eigen: eigen.length, fremd: fremd.length, gelesen: 0, korrigiert: [], pruefen: [], fehlt: [], verschluesselt: [], datum: [], leer: [], geraete }, weg = new Set();
   for (const z of eigen) {
     const k = nach.get(z.nr) || [];
     if (!z.art && k.length) {
@@ -39,4 +42,34 @@ export function bereite(bytes) {
     if (z.wert) { r.gelesen++; if (!z.f[S.wert].trim()) r.leer.push({ ...zeig(z), wert: z.wert, mass: mass(z), datum: z.datum }); const soll = z.f[S.datum].trim(), ist = z.f[S.gDatum].trim(); if (soll && ist && soll !== ist) r.datum.push({ ...zeig(z), soll, ist }); }
   }
   const aus = stueck.filter((_, i) => !weg.has(i)).join('\n'); r.bytes = Uint8Array.from(aus, c => c.charCodeAt(0)); return r;
+}
+
+// ───────── Geräteliste für die Engelmann-Software, im Aufbau wie AbSys sie erzeugt ─────────
+const LISTENKOPF = 'Number Route:;Description Route:;Comment Route BO:;Comment Route E:;Number Estate:;Description Estate:;Timeout Estate Minutes:;Mode Estate:;Comment Estate BO:;Comment Estate E:;Number Meter:;Number Customer:;Unitnumber:;Unitdescription:;Comment Meter BO:;Comment Meter E:;Mediumcode:;AESKey:;StatusByte:;RSSI Value:;' + [0, 1, 2, 3].map(i => `Current Value/Billing Date Value(${i}):;;`).join('');
+const LISTENENDE = ';'.repeat(10) + [0, 1, 2, 3].map(i => `RAW${i};;`).join('') + [0, 1, 2, 3].map(i => `RAW${i}DATE;01-01-0001;`).join('');
+export const MEDIUM = { 100: '0x08', 200: '0x04', 210: '0x0A', 300: '0x06', 400: '0x07', 1500: '0x1A' };
+const rein = t => String(t ?? '').replace(/[;"\s]+/g, ' ').trim();
+const CP = new Map([...new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i))].map((c, i) => [c, i]));
+const alsBytes = t => Uint8Array.from([...t.normalize('NFC')], c => CP.get(c) ?? 0x3f);
+// l: [{ nr, medium, einheit, wer, notiz }]. Schlüssel kommen nie in die Datei, sie stünden dort lesbar.
+export const geraeteliste = (l, haus) => alsBytes([LISTENKOPF, ...l.map(g => ['1', 'AbSys', '', '', rein(haus.nr), rein(haus.strasse), '100', 'T1', '', '', g.nr, '', rein(g.einheit), rein(haus.strasse + ' ' + (g.wer || '')), rein(g.notiz), '', g.medium, '', '0x00'].join(';') + ';' + LISTENENDE)].join('\r\n') + '\r\n');
+
+// ───────── Abgleich mit dem Auftrag ─────────
+const zahl = s => s === '' || s == null ? null : Number.isFinite(+String(s).replace(',', '.')) ? +String(s).replace(',', '.') : null, zeigZahl = n => n === null || n === undefined ? '' : n.toLocaleString('de-DE', { maximumFractionDigits: 3 });
+// Verschlüsselte Geräte, die die Software nicht lesen konnte, mit den Schlüsseln der App nachlesen
+export async function liesNach(geraete, lesen) {
+  for (const g of geraete) if (!g.wert && !g.stand && g.roh) { const r = await lesen(g.roh).catch(() => null); if (!r) continue; g.status = r.status; const t = r.stichtag && !r.stichtag.startsWith('--') ? r.stichtag.split('-').reverse().join('.') : ''; if (r.stand != null) { g.stand = zeigZahl(r.stand).replace(/\./g, ''); g.einheit = r.einheit; g.selbst = true; } if (r.stichwert != null && t) { g.wert = zeigZahl(r.stichwert).replace(/\./g, ''); g.datum = t; g.selbst = true; } }
+}
+// ziele: [{ nr, nrn, typ, medium, neu, letzter, anfang, … }] → je Ziel { farbe, text, g, vorschlag }
+export function gleicheAb(ziele, geraete) {
+  const nach = new Map(), bekannt = new Set(ziele.flatMap(z => z.nrn)); for (const g of geraete) nach.set(g.nr, [...(nach.get(g.nr) || []), g]);
+  return ziele.map(z => {
+    const l = z.nrn.flatMap(n => nach.get(n) || []), passend = l.filter(g => klasse(g.medium) === klasse(z.medium.toLowerCase())), g = passend[0] || l[0], e = { ...z, g, vorschlag: [], text: [] }, wasser = klasse(z.medium.toLowerCase()) === 'wasser';
+    if (!g) { const s = geraete.filter(x => !bekannt.has(x.nr) && klasse(x.medium) === klasse(z.medium.toLowerCase())).map(x => ({ nr: x.nr, g: Math.min(...z.nrn.map(n => aehnlich(n, x.nr) ?? 9)) })).filter(x => x.g < 9).sort((a, b) => a.g - b.g); return { ...e, farbe: 'rot', text: ['Taucht im Funk nicht auf'], vorschlag: [...new Set(s.filter(x => x.g === s[0].g).map(x => x.nr))].slice(0, 3) }; }
+    if (!passend.length) e.text.push('Meldet sich als ' + mediumName(g.medium)); else if (passend.length > 1) e.text.push('Mehrere Geräte mit dieser Nummer empfangen');
+    if (z.typ !== '1500' && !g.stand && !g.wert) e.text.push(g.status === 'falsch' ? 'Empfangen, der gespeicherte Schlüssel passt nicht' : 'Empfangen, aber ohne Wert. Vermutlich fehlt der Schlüssel');
+    // Heizkostenverteiler beginnen nach dem Stichtag wieder bei null, deshalb nur Zähler vergleichen
+    const st = zahl(g.stand); if (st !== null && z.typ !== '100') { if (!z.neu && zahl(z.letzter) !== null && st < zahl(z.letzter) - 0.001) e.text.push('Funkstand liegt unter der letzten Ablesung (' + z.letzter + ')'); if (z.neu && wasser && zahl(z.anfang) !== null && Math.abs(st - zahl(z.anfang)) > 1) e.text.push('Funkstand passt nicht zum Anfangsstand (' + z.anfang + '). Initialwert prüfen'); }
+    const hinweis = wasser && passend.length && WASSER[g.medium] !== WASSER[z.medium.toLowerCase()] ? 'Funkt als ' + mediumName(g.medium) + ', geführt als ' + mediumName(z.medium.toLowerCase()) : ''; return { ...e, hinweis, farbe: e.text.length ? 'gelb' : 'gruen' };
+  });
 }

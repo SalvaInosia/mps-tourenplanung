@@ -83,6 +83,13 @@ Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mi
 
 Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browser. Wasserzähler, die mit anderem Medium Code funken als in der Liegenschaft geführt, stehen in der CSV leer in der eigenen Liste und mit Wert unter den unbekannten Geräten. Das Werkzeug setzt die Messwerte in die eigene Zeile, behält deren Medium Code (Kaltwasser `0x07`) und entfernt die doppelte Zeile. Alle anderen Zeilen bleiben Byte für Byte gleich, auch Rohdaten und `Device Type`. Mehrdeutiges wird nur gemeldet: doppelte Nummern, andere Geräteklasse, fehlender Schlüssel, abweichender Stichtag, leere Spalte `Billing Value`. Zu nicht empfangenen Geräten nennt es ähnliche unbekannte Nummern.
 
+## Funkablesung in der Monteur-App
+
+- **Im Auftrag, Knopf „Funkablesung“** (`src/ablseite.js`): speichert je eine Geräteliste der alten und der neuen Geräte für die Engelmann-Software, im gleichen Aufbau wie die Listen aus AbSys. Zähler ohne Funk-Kennzeichen (`FUNK` = 0) fehlen darin, eine eigene Modulnummer (`MODUL_NR`) hat Vorrang.
+- **Schlüssel stehen nie in der Liste.** Kann die Software ein Gerät deshalb nicht lesen, entschlüsselt die App das Rohtelegramm aus der Ergebnis-CSV selbst.
+- **Ergebnis prüfen:** Abgleich über die Nummer mit Grün, Gelb, Rot, fehlende zuerst. Antippen öffnet das Gerät, „Zurück“ führt in die Nutzeinheit. Am Auftrag ändert die Prüfung nichts.
+- **Ohne Auftrag** (Startseite, „Funkablesung prüfen“): dieselbe Prüfung wie im Büro für reine Ablesungen, mit Speichern der korrigierten CSV.
+
 ## Offen, später umsetzen
 
 ### Korrekturen aus dem Praxistest
@@ -117,14 +124,11 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Bei Rot ähnliche empfangene Nummern vorschlagen, die zu keinem anderen Gerät gehören (Zahlendreher, fehlende oder doppelte Ziffer, führende Null). Nie automatisch ändern, immer neu scannen oder am Gerät bestätigen.
   - Beim Einscannen sofort prüfen, spätestens beim Abschluss der Nutzeinheit eine Liste „nicht empfangen“. Wartezeit je Hersteller beachten: Manche Geräte senden selten oder nur tagsüber, neue Geräte teils erst nach der Aktivierung.
   - Sperrt den Abschluss nicht. Rot geht als Hinweis mit in die Freigabe im Büro.
-- [ ] **Ablesedatei aus dem Montageauftrag** (Vorschlag, Freigabe offen). Brücke, bis die App selbst empfängt.
-  - Vor dem Tausch: Geräteliste der alten Geräte für die Engelmann-Software, für Ausbaustand und Stichtagswert.
-  - Nach dem Tausch: Geräteliste der neuen Geräte mit den gescannten Nummern, Einheit, Nutzer und Geräteart.
-  - Ergebnis-CSV in der Monteur-App öffnen (Handy, Tablet, Laptop): Abgleich grün/gelb/rot je Gerät, fehlende zuerst, ähnliche Nummern. Werte nur vorschlagen, der Monteur bestätigt.
-  - Geräte, die als Warmwasser funken, in der Liste so führen, dass die Software sie findet; im Ergebnis zurück auf `0x07`.
-  - Reine Ablesung: Liste kommt wie bisher aus AbSys, danach dieselbe Prüfung in der App, dann eine CSV für AbSys.
-  - Funkschlüssel nicht in die Datei schreiben, dort wären sie im Klartext. Klären, ob die Software sie selbst gespeichert hat.
-  - Nötig: Beispiel einer Whitelist, wie AbSys sie heute für die Software erzeugt.
+- [ ] **Ablesedatei aus dem Montageauftrag: Rest.** Listen und Prüfung sind gebaut (siehe „Funkablesung in der Monteur-App“). Offen:
+  - Test, ob die Engelmann-Software unsere Liste annimmt (Android und Windows), auch ohne Schlüssel.
+  - Ausbaustand und Stichtagswert aus dem Ergebnis vorschlagen, der Monteur bestätigt.
+  - Selbst entschlüsselte Werte in die CSV für AbSys schreiben. Heute zeigt die App sie nur an.
+  - Rote Geräte als Hinweis mit in die Freigabe im Büro geben.
 - [ ] **Funkwerte sicher nach AbSys übergeben.** Noch nicht gebaut und nicht nachgewiesen. Bedingungen vor dem ersten echten Einsatz:
   - Zuordnung nur über Gerätenummer und Hersteller zu genau einem Gerät der geladenen Liegenschaft. Fremde, doppelte und unbekannte Nummern nie übernehmen, sondern auflisten.
   - Übernommen wird nur ein Stichtagswert, dessen Datum zum Stichtag der Liegenschaft passt. Einheit und Nachkommastellen müssen zum Gerät in AbSys passen.
