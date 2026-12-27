@@ -471,7 +471,7 @@ function funkEigene() {
   return m;
 }
 const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
-const HZR = baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), feld, auswahl, wahl, fotoFeld, marke, raumName, neWert, neListe, anlageNr, nachtermin: (a, nr, memo) => { const e = erfNe(a, nr); Object.assign(e, { datum: K.datumZeit(new Date()), stat: 2, code: e.code ?? '', memo: e.memo || memo }); } });
+const HZR = baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), frage: (...x) => frage(...x), feld, auswahl, wahl, fotoFeld, marke, raumName, neWert, neListe, anlageNr, nachtermin: (a, nr, memo) => { const e = erfNe(a, nr); Object.assign(e, { datum: K.datumZeit(new Date()), stat: 2, code: e.code ?? '', memo: e.memo || memo }); } });
 const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, lese, neListe, neWert, raumName, bund: FUNK.bund, oeffne: (a, ne, id, uid) => {
   // Zuerst die Nutzeinheit auf den Weg legen, dann das Gerät: „Zurück“ führt so in die Einheit
   hier().y = scrollY; gehe({ s: 'ne', a, ne }); if (auftrag().rueck) return;
@@ -527,7 +527,7 @@ function uebernimm(t, fertig) {
   const a = auftrag();
   if (s === 'auftrag') { a.erf.memo = v; return merke(a); }
   if (s === 'ne') { const e = erfNe(a, hier().ne); e[f] = v; e.datum = K.datumZeit(new Date()); e.stat ??= 0; e.code ??= ''; e.memo ??= ''; return merke(a); }
-  if (s === 'hzr') return HZR.eingabe(f, v, fertig);
+  if (s === 'hzr') return HZR.eingabe(f, v, fertig, ['text', 'tel', 'textarea'].includes(t.type));
   if (s === 'gtw') {
     const g = ger();
     if (f === 'nr') { v = v.replace(/[\s:-]/g, '').toUpperCase(); if (g.barcode && K.barcodeGtw(g.barcode)?.nr !== v) g.barcode = ''; const w = $('[data-tipp=""]'); w.hidden = !v || !!g.barcode; }

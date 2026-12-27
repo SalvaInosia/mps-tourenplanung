@@ -61,3 +61,4 @@ footer.lauf{grid-template-columns:1fr auto}footer.lauf .b.zweit{width:auto;min-w
 .ampel{border-left:7px solid var(--line)}.ampel.rot{border-left-color:#d13438}.ampel.gelb{border-left-color:#e0a100}.ampel.gruen{border-left-color:#1a7f4b}
 .gruppen{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.gruppen button{min-height:52px;padding:6px 8px;font-size:15px;font-weight:600;background:#fff;border:1px solid #b9c4d0;border-radius:9px;overflow-wrap:anywhere}.gruppen .an{background:var(--acc);border-color:var(--acc);color:#fff}.gruppen .vorschlag{border:2px dashed var(--acc)}
 .liste-gr{display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;flex-wrap:wrap}.liste-gr small{display:block;color:var(--mut)}
+.energie{border-left:4px solid var(--acc2);padding-left:12px;display:flex;flex-direction:column;gap:12px}.energie h3{margin:0}

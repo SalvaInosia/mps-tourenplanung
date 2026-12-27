@@ -7,7 +7,28 @@ const BOILER = { boi: 'Zulauf Warmwasserbereiter', son: 'Anderes' };
 export const artenFuer = typ => typ === '400' ? BOILER : ARTEN;
 export const artName = art => ({ ...ARTEN, ...BOILER })[art] || '';
 export const TRENNUNG = { heiz: 'Nur Heizung, kein zentrales Warmwasser', einzel: 'Summe der Warmwasserzähler in den Wohnungen', son: 'Anders' };
-export const BRENNSTOFF = ['Gas (kWh)', 'Gas (m³)', 'Fernwärme (kWh)', 'Fernwärme (MWh)', 'Öl (Liter)'];
+// Energieträger, mehrere je Haus möglich. e = Einheiten (erste ist Vorauswahl), lager = Füllmenge statt Zählerstand, strom = braucht einen eigenen Stromzähler
+export const ENERGIE = {
+  gas: { t: 'Erdgas', abs: 'Gas', e: ['kWh', 'm³'] }, fern: { t: 'Fern- oder Nahwärme', abs: 'Fernwärme', e: ['kWh', 'MWh'] }, oel: { t: 'Heizöl', abs: 'Öl', e: ['Liter'], lager: true }, fgas: { t: 'Flüssiggas', e: ['Liter', 'kg', 'm³'], lager: true },
+  pellet: { t: 'Pellets', e: ['kg', 't'], lager: true }, hack: { t: 'Hackschnitzel', e: ['Schüttraummeter', 't', 'kg'], lager: true }, holz: { t: 'Scheitholz', e: ['Raummeter', 'kg'], lager: true },
+  wp: { t: 'Wärmepumpe (Strom)', e: ['kWh'], strom: true }, strom: { t: 'Strom direkt', e: ['kWh'], strom: true }, son: { t: 'Andere Energie', e: ['kWh', 'MWh', 'm³', 'Liter', 'kg', 't'] },
+};
+// Anlagen, die Energie liefern oder Strom erzeugen, aber kein Brennstoff sind
+export const ZUSATZ = { pv: 'Photovoltaik', solar: 'Solarthermie', bhkw: 'Blockheizkraftwerk' };
+export const VERSORGT = { hw: 'Heizung und Warmwasser', h: 'Nur Heizung', w: 'Nur Warmwasser' };
+export const PV_HEIZT = { ja: 'Ja', nein: 'Nein', unklar: 'Nicht klar' };
+const enName = x => x.art === 'son' && x.text?.trim() || ENERGIE[x.art]?.t || '';
+export const energieText = x => [enName(x) + (x.stand ? ' ' + x.stand + ' ' + x.einheit : ' (' + x.einheit + ')'), x.nr && 'Zähler ' + x.nr, VERSORGT[x.fuer], x.eigen === 'nein' && 'kein eigener Stromzähler'].filter(Boolean).join(', ');
+export const zusatzText = h => Object.keys(ZUSATZ).filter(k => h.zusatz?.[k]).map(k => k === 'pv' ? ['Photovoltaik', h.pvHeizt && 'Strom zum Heizen genutzt: ' + PV_HEIZT[h.pvHeizt], h.pvHeizt === 'ja' && (h.pvStand ? 'eigener Zähler ' + h.pvStand + ' kWh' : h.pvEigen === 'nein' && 'ohne eigenen Zähler')].filter(Boolean).join(', ') : ZUSATZ[k]);
+// Was zur Energie fehlt (rot, nur bei der Neuaufnahme) und was das Büro wissen muss (gelb)
+function energiePruefen(h, neuauf) {
+  const rot = [], gelb = [], l = h.en || [], heiztMitStrom = l.some(x => ENERGIE[x.art]?.strom);
+  if (neuauf && !l.length) rot.push('Energieträger fehlt');
+  for (const x of l) { if (x.art === 'son' && !x.text?.trim()) gelb.push('Andere Energie ohne Bezeichnung'); if (ENERGIE[x.art]?.strom) { if (x.eigen === 'nein') gelb.push(enName(x) + ' ohne eigenen Stromzähler, Verbrauch für die Abrechnung nicht messbar'); else if (!x.eigen && neuauf) rot.push(enName(x) + ': eigener Stromzähler ja oder nein?'); } }
+  if (h.zusatz?.pv && heiztMitStrom) { if (!h.pvHeizt) { if (neuauf) rot.push('Photovoltaik: Wird der Strom zum Heizen genutzt?'); } else if (h.pvHeizt === 'unklar') gelb.push('Photovoltaik: Nutzung zum Heizen nicht klar'); else if (h.pvHeizt === 'ja') { if (h.pvEigen === 'nein') gelb.push('Photovoltaik-Strom zum Heizen ohne eigenen Zähler, Anteil nicht messbar'); else if (!h.pvEigen && neuauf) rot.push('Photovoltaik: eigener Zähler ja oder nein?'); } }
+  if (h.zusatz?.bhkw) gelb.push('Blockheizkraftwerk vorhanden, Stromerzeugung bei der Abrechnung beachten');
+  return { rot, gelb };
+}
 export const gruppenName = x => [artName(x.art), x.bez].filter(Boolean).join(' ');
 export const istAllgemein = n => /^2\d{3}$/.test(n.id) || /\ballgemein(einheit|bereich|strom|zähler)?\b/i.test((n.LAGE || '') + ' ' + (n.NU_NAME || ''));
 export const istNeuaufnahme = d => d.kopf.TYP === '9';
@@ -56,7 +77,8 @@ export function heizraum(d, erf, vor) {
   else if (h.ohne) b('Vor Ort kein Heizraum vorhanden');
   else {
     if (offen) rot.push(offen === 1 ? '1 Gerät noch offen' : offen + ' Geräte noch offen');
-    if (neuauf && !d.typ.rwm && !h.weg) { if (!h.brst) rot.push('Brennstoff fehlt'); if (!fotoDa(h.fotos)) rot.push('Foto vom Heizraum fehlt'); if (!wmz.length && !h.leer) rot.push('Wärmezähler aufnehmen oder „keine Wärmezähler“ ankreuzen'); }
+    if (!d.typ.rwm && !h.weg) { const x = energiePruefen(h, neuauf); rot.push(...x.rot); x.gelb.forEach(t => b(t)); }
+    if (neuauf && !d.typ.rwm && !h.weg) { if (!fotoDa(h.fotos)) rot.push('Foto vom Heizraum fehlt'); if (!wmz.length && !h.leer) rot.push('Wärmezähler aufnehmen oder „keine Wärmezähler“ ankreuzen'); }
     for (const z of wmz) {
       const name = 'Wärmezähler ' + (z.nr || 'ohne Nummer'), w = z.zu; if (z.offen && !w) continue;
       if (!w) { rot.push(name + ': Zuordnung wählen'); continue; }
@@ -107,12 +129,13 @@ export function fest(d, erf, vor) {
 
 // Block HZT_KEY für AbSys. Erst nach dem Testimport freigegeben, siehe README. In AbSys gibt es kein Feld für Nutzergruppen, sie stehen lesbar in der Bemerkung.
 const FELDER = ['HZWW_MODE', 'HZWW_TXT', 'ME1', 'ME2', 'NE1', 'NE2', 'TYPE', 'BRST_TXT', 'BRST_STD', 'PRZ_HZ', 'PRZ_WW', 'TEMP_KW', 'TEMP_WW', 'ABR_DATE', 'MEMO', 'IMAGE1', 'IMAGE2', 'IMAGE3', 'IMAGE4', 'IMG_DATE'];
+// Mehrere Energieträger: AbSys hat nur ein Textfeld und einen Stand. Der Text nennt alle, die Stände stehen in der Bemerkung.
 export function hztFelder(d, erf, vor) {
-  const h = erf.hzr || {}, r = heizraum(d, erf, vor), t = trennung(d, r.liste, h), f = (h.fotos || []).filter(x => x?.f).slice(0, 4), me = i => t.me[i], prz = x => x == null || x === '' ? '' : (+x).toFixed(2), temp = x => x ? (+String(x).replace(',', '.')).toFixed(1) : '';
+  const h = erf.hzr || {}, en = h.en || [], r = heizraum(d, erf, vor), t = trennung(d, r.liste, h), f = (h.fotos || []).filter(x => x?.f).slice(0, 4), me = i => t.me[i], prz = x => x == null || x === '' ? '' : (+x).toFixed(2), temp = x => x ? (+String(x).replace(',', '.')).toFixed(1) : '';
   const gr = r.liste.filter(z => z.zu).map(z => (z.zu.art === '?' ? 'Zuordnung offen' : gruppenName(z.zu)) + ': ' + z.nr + (z.zu.wohn ? ' (NE ' + z.zu.wohn + ')' : ''));
   return { HZWW_MODE: t.mode, HZWW_TXT: t.mode === 5 ? t.sonst : '', ...Object.fromEntries([0, 1].flatMap(i => [['ME' + (i + 1), me(i) ? me(i).nr.padStart(9, '0') : ''], ['NE' + (i + 1), me(i)?.ne || '']])), TYPE: t.mode === 0 ? '400' : t.mode === 2 || t.mode === 3 ? '200' : '',
-    BRST_TXT: h.brst || '', BRST_STD: h.stand || '', PRZ_HZ: prz(vor?.gk_hz), PRZ_WW: prz(vor?.gk_ww), TEMP_KW: h.tempWW ? '10.0' : '', TEMP_WW: temp(h.tempWW), ABR_DATE: vor?.beginn ? K.isoDatum(vor.beginn) : '',
-    MEMO: [h.kein && 'Kein Zugang zum Heizraum', h.ohne && 'Kein Heizraum vorhanden', gr.join('; '), (h.memo || '').trim()].filter(Boolean).join(' | '), ...Object.fromEntries([0, 1, 2, 3].map(i => ['IMAGE' + (i + 1), f[i]?.f || ''])), IMG_DATE: f[0]?.d || '' };
+    BRST_TXT: en.map(x => (ENERGIE[x.art]?.abs || enName(x)) + ' (' + x.einheit + ')').join(' + '), BRST_STD: en.length === 1 ? en[0].stand || '' : '', PRZ_HZ: prz(vor?.gk_hz), PRZ_WW: prz(vor?.gk_ww), TEMP_KW: h.tempWW ? '10.0' : '', TEMP_WW: temp(h.tempWW), ABR_DATE: vor?.beginn ? K.isoDatum(vor.beginn) : '',
+    MEMO: [h.kein && 'Kein Zugang zum Heizraum', h.ohne && 'Kein Heizraum vorhanden', gr.join('; '), en.length > 1 || en.some(x => x.nr || x.eigen) ? en.map(energieText).join('; ') : '', zusatzText(h).join('; '), (h.memo || '').trim()].filter(Boolean).join(' | '), ...Object.fromEntries([0, 1, 2, 3].map(i => ['IMAGE' + (i + 1), f[i]?.f || ''])), IMG_DATE: f[0]?.d || '' };
 }
 export function setzeHzt(xml, felder) {
   const w = K.xmlLesen(xml), neu = { t: 'HZT_KEY', a: {}, c: FELDER.map(k => ({ t: 'HZT_' + k, a: {}, c: felder[k] === '' || felder[k] == null ? [] : [String(felder[k])] })) }, i = w.c.findIndex(x => x.t === 'HZT_KEY'), n = w.c.findIndex(x => x.t === 'AA_NE');
