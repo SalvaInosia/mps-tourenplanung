@@ -117,6 +117,14 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Bei Rot ähnliche empfangene Nummern vorschlagen, die zu keinem anderen Gerät gehören (Zahlendreher, fehlende oder doppelte Ziffer, führende Null). Nie automatisch ändern, immer neu scannen oder am Gerät bestätigen.
   - Beim Einscannen sofort prüfen, spätestens beim Abschluss der Nutzeinheit eine Liste „nicht empfangen“. Wartezeit je Hersteller beachten: Manche Geräte senden selten oder nur tagsüber, neue Geräte teils erst nach der Aktivierung.
   - Sperrt den Abschluss nicht. Rot geht als Hinweis mit in die Freigabe im Büro.
+- [ ] **Ablesedatei aus dem Montageauftrag** (Vorschlag, Freigabe offen). Brücke, bis die App selbst empfängt.
+  - Vor dem Tausch: Geräteliste der alten Geräte für die Engelmann-Software, für Ausbaustand und Stichtagswert.
+  - Nach dem Tausch: Geräteliste der neuen Geräte mit den gescannten Nummern, Einheit, Nutzer und Geräteart.
+  - Ergebnis-CSV in der Monteur-App öffnen (Handy, Tablet, Laptop): Abgleich grün/gelb/rot je Gerät, fehlende zuerst, ähnliche Nummern. Werte nur vorschlagen, der Monteur bestätigt.
+  - Geräte, die als Warmwasser funken, in der Liste so führen, dass die Software sie findet; im Ergebnis zurück auf `0x07`.
+  - Reine Ablesung: Liste kommt wie bisher aus AbSys, danach dieselbe Prüfung in der App, dann eine CSV für AbSys.
+  - Funkschlüssel nicht in die Datei schreiben, dort wären sie im Klartext. Klären, ob die Software sie selbst gespeichert hat.
+  - Nötig: Beispiel einer Whitelist, wie AbSys sie heute für die Software erzeugt.
 - [ ] **Funkwerte sicher nach AbSys übergeben.** Noch nicht gebaut und nicht nachgewiesen. Bedingungen vor dem ersten echten Einsatz:
   - Zuordnung nur über Gerätenummer und Hersteller zu genau einem Gerät der geladenen Liegenschaft. Fremde, doppelte und unbekannte Nummern nie übernehmen, sondern auflisten.
   - Übernommen wird nur ein Stichtagswert, dessen Datum zum Stichtag der Liegenschaft passt. Einheit und Nachkommastellen müssen zum Gerät in AbSys passen.
