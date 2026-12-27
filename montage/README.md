@@ -76,6 +76,7 @@ Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mi
 - **Schutz:** Die Tabelle ist für niemanden direkt lesbar, Listen zeigen vier Stellen. Vollständige Schlüssel gibt nur `montage_funk_bund` an angemeldete Mitarbeitende heraus; die App behält sie als nicht auslesbare CryptoKeys und löscht sie beim Abmelden. Wer das Supabase-Projekt verwaltet oder mit einem Zugang die Schnittstelle direkt abfragt, könnte sie lesen.
 - **Nötig:** Chrome auf Android ab Version 138 oder Chrome/Edge am PC. Nicht auf dem iPhone.
 - **Dateien:** `src/funk.js` (Telegramme lesen), `src/funkseite.js` (Testseite), `src/schluessel.js` (Eingabe), `src/tabelle.js` (Excel/CSV).
+- **Geprüft:** 203 unverschlüsselte Qundis-Geräte (Heizkostenverteiler und Wasserzähler) aus einer echten Ablesung lesen sich genauso wie in der Engelmann-Software, Stand, Stichtag und Stichtagswert. Verschlüsselte Geräte sind daran noch nicht geprüft.
 - **Noch nicht mit echtem Empfänger erprobt.** Die Schnittstelle des Sontex 637 ist nicht öffentlich beschrieben. Erkennt die App nichts, hilft der Mitschnitt auf der Seite. Das Format von Müller ist ungeprüft, S-Mode und 433 MHz empfängt der 637 nicht.
 
 ## Offen, später umsetzen
@@ -111,6 +112,10 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Zuordnung nur über Gerätenummer und Hersteller zu genau einem Gerät der geladenen Liegenschaft. Fremde, doppelte und unbekannte Nummern nie übernehmen, sondern auflisten.
   - Übernommen wird nur ein Stichtagswert, dessen Datum zum Stichtag der Liegenschaft passt. Einheit und Nachkommastellen müssen zum Gerät in AbSys passen.
   - Nichts überschreiben: Weicht ein Funkwert von einem schon erfassten Wert ab, entscheidet das Büro. Fehlende Geräte bleiben offen und werden gemeldet.
+  - Zuordnung nie an der Geräteart scheitern lassen: Kaltwasserzähler können als Warmwasser funken. Übernehmen, als Hinweis ans Büro.
+  - Maßgeblich ist das Stichtagsdatum aus dem Gerät (`Billing Date Device`), nicht `Billing Date` der Engelmann-Software. Beide können abweichen.
+  - Liegt der Funkwert eines Wasserzählers unter dem letzten bekannten Stand, nicht übernehmen, sondern ans Büro (Initialwert des Moduls nicht gesetzt oder Zähler getauscht).
+  - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
 ### Weitere Punkte
