@@ -47,12 +47,15 @@ ${ne('0002', 'EG rechts', 'Herr Muster', '', [['400', '000004721', 'BA', 'Kaltwa
 ${ne('0003', '1. OG', 'Frau Probe', '', [['200', '000005531', 'FL', 'Wärmezähler alt', '12450.000']])}
 </ABSYS_AUFTRAG>
 `;
+// Beispielauftrag der App: dazu die Allgemeineinheit mit zwei Wärmezählern im Heizraum
+export const DEMO_HEIZRAUM = DEMO_AUFTRAG.replace('</ABSYS_AUFTRAG>', ne('2000', 'Keller', 'Allgemein', '', [['200', '000006001', 'HR', 'Wärmezähler alt', '41250.000'], ['200', '000006002', 'HR', 'Wärmezähler alt', '18730.000']]) + '\n</ABSYS_AUFTRAG>');
+export const DEMO_GRUPPEN = { gruppen: [{ id: 1, art: 'ww', bez: '', nr: '6001' }, { id: 2, art: 'hk', bez: 'Vorderhaus', nr: '' }] };
 const g = (key, typ, n, art = '') => ({ key, h: 'Musterwerk', n, typ, st: '', art, funk: 1 });
 export const DEMO_STAMM = {
   stand: 'Beispiel', beispiel: true,
-  raum: [['AR', 'Abstellraum'], ['BA', 'Bad'], ['FL', 'Flur'], ['KU', 'Küche'], ['KI', 'Kinderzimmer'], ['SZ', 'Schlafzimmer'], ['WO', 'Wohnzimmer'], ['?', 'Unbekannt']],
+  raum: [['AR', 'Abstellraum'], ['BA', 'Bad'], ['FL', 'Flur'], ['HR', 'Heizraum'], ['KU', 'Küche'], ['KI', 'Kinderzimmer'], ['SZ', 'Schlafzimmer'], ['WO', 'Wohnzimmer'], ['?', 'Unbekannt']],
   lage: [['EG', 'Erdgeschoss'], ['1. OG', '1. Obergeschoss']],
   codeNe: [['N001', 'Nicht angetroffen'], ['N003', 'Arbeiten ausgeführt']], codeMe: [['M001', 'Zähler nicht zugänglich'], ['M003', 'Absperrventil defekt']], codeRm: [['R1', 'In Ordnung']],
-  geraete: [g('DEMO-KWZ-80', '400', 'Wohnungszähler kalt 80 mm'), g('DEMO-KWZ-110', '400', 'Wohnungszähler kalt 110 mm'), g('DEMO-WWZ-80', '300', 'Wohnungszähler warm 80 mm'), g('DEMO-HKV', '100', 'Heizkostenverteiler Funk'), g('DEMO-WMZ', '200', 'Kompakt-Wärmezähler 1,5'), g('DEMO-RWM', '1500', 'Rauchmelder Funk', '1-1'), g('DEMO-FREMD', '1500', 'Fremd Rauchmelder', '1-2'), g('DEMO-GTW', '3000', 'Qundis Beispiel-Gateway', '9-1')],
+  geraete: [g('DEMO-KWZ-80', '400', 'Wohnungszähler kalt 80 mm'), g('DEMO-KWZ-110', '400', 'Wohnungszähler kalt 110 mm'), g('DEMO-WWZ-80', '300', 'Wohnungszähler warm 80 mm'), g('DEMO-HKV', '100', 'Heizkostenverteiler Funk'), g('DEMO-WMZ', '200', 'Kompakt-Wärmezähler 1,5'), g('DEMO-WMZ-SPLIT', '200', 'Split-Wärmezähler 2,5'), g('DEMO-RWM', '1500', 'Rauchmelder Funk', '1-1'), g('DEMO-FREMD', '1500', 'Fremd Rauchmelder', '1-2'), g('DEMO-GTW', '3000', 'Qundis Beispiel-Gateway', '9-1')],
 };
 export const DEMO_HK = { mass: [['1', 'PKKPC', '600', '100', '33', '', '', 'F1=1;F3=1;F4=3;F7=1;F8=1;F9=1;F10=1;', '', '', 9], ['1', 'PKKPC', '900', '100', '33', '', '', '', '', '', 4], ['1', 'PKC', '600', '70', '33', '', '', '', '', '', 3], ['5', 'RS', '600', '110', '50', '500', '', 'F2=1;F3=1;F4=1;F10=1;', '', '', 6]], wert: [['1', 'PKKPC', '600', '100', '33', '1', 'Musterwerk', 'Flach 2000']] };

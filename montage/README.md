@@ -20,6 +20,7 @@ Ersetzt die AbSys-App bei der Montage: Auftrag laden, Geräte tauschen, fotograf
 - altes Gerät nicht mehr vorhanden oder mit anderer Nummer vorgefunden
 - Gerätenummer gibt es schon in einer anderen Nutzeinheit
 - zweiter Rückläufer zum selben Auftrag
+- Heizraum nicht zugänglich oder Zuordnung eines Wärmezählers nicht eindeutig
 - Nicht angetroffen: Der Hinweis steht zusätzlich an jedem offenen Gerät (STATUS 5, im Testimport bestätigt). HINW, SPEZ, TEXTA, ABL_MEMO, BEM und MEMO eines Auftrags-Rückläufers übernimmt AbSys nicht, die Spalte „Bemerkung“ ist darüber nicht erreichbar.
 - Hinweise in der AbSys-Spalte „Memo Ableser“ gehen nur über einen Ablesungs-Rücklauf (`ABL_MEMO`, nur zusammen mit `ABL_DATE` und `ABL_NR`). Dabei setzt AbSys auch das Ablesedatum der Nutzeinheit, deshalb schreibt die App keine solche Datei.
 - AbSys meldet nicht jedes Problem: Findet es die Gerätenummer nicht, bleibt das Gerät ohne Fehlermeldung „offen“. Fehler 1202: neue Nummer ist schon vorhanden.
@@ -37,7 +38,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) und `server/04-funk.sql` (Funkschlüssel).
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) `server/04-funk.sql` (Funkschlüssel) und `server/05-heizraum.sql` (Nutzergruppen).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -89,6 +90,18 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 - **Schlüssel stehen nie in der Liste.** Kann die Software ein Gerät deshalb nicht lesen, entschlüsselt die App das Rohtelegramm aus der Ergebnis-CSV selbst.
 - **Ergebnis prüfen:** Abgleich über die Nummer mit Grün, Gelb, Rot, fehlende zuerst. Antippen öffnet das Gerät, „Zurück“ führt in die Nutzeinheit. Am Auftrag ändert die Prüfung nichts.
 - **Ohne Auftrag** (Startseite, „Funkablesung prüfen“): dieselbe Prüfung wie im Büro für reine Ablesungen, mit Speichern der korrigierten CSV.
+
+## Heizraum und Nutzergruppen
+
+- **Büro, Reiter „Nutzergruppen“:** einmal je Liegenschaft festlegen (Warmwasser, Heizkörper, Fußbodenheizung, Heizung gesamt, Anderes), bei mehreren gleichen mit Bezeichnung. Dazu Grundkostenanteile und Beginn der ersten Abrechnung.
+- **Monteur:** Die Karte „Heizraum und Nutzergruppen“ steht im Auftrag ganz oben. Er ordnet jeden Wärmezähler der Allgemeineinheit (NE 2000 bis 2999 oder „Allgemein“ in Lage oder Name) einer Gruppe zu. Ein neuer Zähler übernimmt die Gruppe des alten, ein Tipp auf „Passt noch“ genügt.
+- **Farben, auch an der Allgemeineinheit:** Rot = noch zu tun. Gelb = fertig, aber das Büro muss schauen (nicht klar, doppelt ohne Bezeichnung, weicht von der Vorgabe ab, kein Zugang, kein Heizraum). Grün = alles erfasst und eindeutig.
+- **Pflicht** bei der Neuaufnahme (Brennstoff, Foto, Zähler oder „keine Wärmezähler“) und wenn im Auftrag Wärmezähler der Allgemeineinheit stehen (nur die Zuordnung). Sonst freiwillig.
+- **Kein Zugang:** ein Tipp und ein Foto der Tür. Offene Allgemeineinheiten bekommen den Nachtermin, der Auftrag lässt sich abschließen.
+- **Freigabe:** Das Büro klärt eine gelbe Zuordnung mit einem Tipp neben dem Foto. Nach der Freigabe stehen die Zählernummern bei der Gruppe und gelten für den nächsten Auftrag.
+- **Teilabschluss:** Der Heizraum geht mit der Allgemeineinheit, sonst mit dem letzten Teil.
+- **Nach AbSys geht davon noch nichts.** Die Fotos bleiben wie Unterschriften nur in unserem System. Der Block `HZT_KEY` (nur ZTA und ZTN) wird erst geschrieben, wenn in `konfig` der Schlüssel `montage_hzt_frei` steht: für den Testimport die Nummer der Testliegenschaft, danach `ja`. Klärt das Büro eine Zuordnung erst in der Freigabe, steht sie nicht in der schon erzeugten XML.
+- Regeln in `src/gruppen.js`, Seite in `src/heizraum.js`, Datenbank in `server/05-heizraum.sql`.
 
 ## Offen, später umsetzen
 
@@ -144,10 +157,7 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
-- [ ] **Heizraum aufnehmen** (eigene Freigabe nötig). AbSys hat dafür den Block `HZT_KEY` in ZTA und ZTN, nicht in ZNE. Unsere App reicht ihn bisher unverändert durch.
-  - Trennung Heizung/Warmwasser (`HZT_HZWW_MODE` 0 bis 5) mit Zähler und NE aus dem Auftrag, Brennstoff und Stand, Temperaturen, Grundkostenanteile, Beginn der ersten Abrechnung, Bemerkung, vier Fotos.
-  - Nutzergruppen: dafür gibt es in der AbSys-App kein eigenes Feld. Eigene Aufnahme in unserer App, nach AbSys nur als lesbarer Text in der Bemerkung. Vorher mit dem Büro klären.
-  - Vor dem Einsatz Testimport in der Testliegenschaft, es gibt keinen ausgefüllten Rückläufer als Vorlage.
+- [ ] **Heizraum nach AbSys** (gebaut, noch nicht freigegeben, siehe „Heizraum und Nutzergruppen“). Testimport in der Testliegenschaft nötig, es gibt keinen ausgefüllten Rückläufer als Vorlage. Zu prüfen: Kommen Trennung, Zähler, Brennstoff, Grundkosten, Bemerkung und Fotos an? Bei zwei Wärmezählern: Steht Heizung in `HZT_ME1` und Warmwasser in `HZT_ME2`?
 - [ ] **Inbetriebnahmeprotokoll Wärmezähler (PTB TR K 9)** (eigene Freigabe nötig). AbSys hat `WMZ_PROT` und das Datenblatt `WMZ_SPLIT_PROT`. Bekanntes vorbelegen, Unterschrift des Monteurs, PDF für die Akte. Feldumfang gegen die aktuelle Richtlinie prüfen, Testimport nötig.
 
 ### Weitere Punkte

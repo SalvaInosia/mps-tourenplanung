@@ -77,6 +77,13 @@ export const funkListe = q => rpc('montage_funk_liste', { p_suche: q || '' });
 export const funkWeg = id => rpc('montage_funk_weg', { p_id: id });
 export const funkBund = nrn => rpc('montage_funk_bund', { p_nrn: nrn });
 
+// ───────── Heizraum und Nutzergruppen ─────────
+export const gruppen = anlagen => rpc('montage_gruppen', { p_anlagen: anlagen });
+export const gruppeSetzen = g => rpc('montage_gruppe_setzen', { p_id: g.id ?? null, p_anlage: g.a, p_adr: g.adr || '', p_art: g.art, p_bez: g.bez || '', p_nr: g.nr || '' });
+export const gruppeWeg = id => rpc('montage_gruppe_weg', { p_id: id });
+export const heizungSetzen = h => rpc('montage_heizung_setzen', { p_anlage: h.a, p_adr: h.adr || '', p_gk_hz: h.gk_hz ?? null, p_gk_ww: h.gk_ww ?? null, p_beginn: h.beginn || null });
+export const gruppeKlaeren = (rueck, nr, g) => rpc('montage_gruppe_klaeren', { p_rueck: rueck, p_nr: nr, p_gruppe: g.id ?? null, p_art: g.art, p_bez: g.bez || '' });
+
 // ───────── Büro ─────────
 const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am,verschoben_am';
 export async function rueckListe() {

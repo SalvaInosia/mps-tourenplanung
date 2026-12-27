@@ -3,14 +3,16 @@ import * as DB from './speicher.js';
 import * as S from './server.js';
 import { zip } from './zip.js';
 import { scanne } from './scan.js';
-import { DEMO_AUFTRAG, DEMO_STAMM, DEMO_HK } from './demo.js';
+import { DEMO_AUFTRAG, DEMO_HEIZRAUM, DEMO_GRUPPEN, DEMO_STAMM, DEMO_HK } from './demo.js';
 import { baueFunk } from './funkseite.js';
 import { funkNr } from './funk.js';
 import { baueAblesung } from './ablseite.js';
+import { baueHeizraum } from './heizraum.js';
+import * as G from './gruppen.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
-const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {}, artOffen: [], geraet: '' };
+const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {}, artOffen: [], geraet: '', gruppen: {} };
 const $ = (q, w = document) => w.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -115,7 +117,7 @@ const erfNe = (a, nr) => (a.erf.ne[nr] ||= { geraete: [] });
 const neListe = a => { const d = lese(a), neu = Object.entries(a.erf.ne).filter(([, n]) => n.neu).map(([id, n]) => ({ id, NE_NE: id, neu: true, LAGE: n.lage, NU_NAME: n.name, NU_TELE: n.tele, STREET: n.strasse, tm: [], geraete: [] })); return [...d.ne, ...neu].filter(n => !a.rueck?.teil || +a.erf.ne[n.id]?.stat > 0).sort((x, y) => x.id < y.id ? -1 : 1); };
 const neWert = (a, n) => { const e = a.erf.ne[n.id] || {}; return { name: e.name ?? n.NU_NAME ?? '', tele: e.tele ?? n.NU_TELE ?? '', lage: e.lage ?? n.LAGE ?? '', stat: +(e.datum ? e.stat ?? 0 : n.MITA_STAT || 0) }; };
 const eintrag = (a, nr, g) => a.erf.ne[nr]?.geraete.find(x => x.art === 'bestand' && x.id === g.id);
-const angefangen = a => Object.keys(a.erf.ne).length > 0 || !!a.erf.memo || gtwZahl(a) > 0;
+const angefangen = a => Object.keys(a.erf.ne).length > 0 || !!a.erf.memo || gtwZahl(a) > 0 || Object.keys(a.erf.hzr || {}).some(k => k !== 'weg');
 const vorErledigt = g => +g.STATUS > 0;
 function neFortschritt(a, n) { const e = a.erf.ne[n.id]; const soll = n.geraete.filter(g => !vorErledigt(g)).length, ist = n.geraete.filter(g => !vorErledigt(g) && eintrag(a, n.id, g)?.ok).length; return { soll, ist, extra: (e?.geraete || []).filter(g => g.art !== 'bestand').length }; }
 // Nutzeinheit gilt als fertig, sobald alle vorhandenen Geräte erledigt sind; ein gesetzter Nachtermin bleibt bestehen
@@ -172,12 +174,14 @@ function seiteAuftrag() {
   const ne = neListe(a).filter(n => !q || (n.id + ' ' + neWert(a, n).name + ' ' + neWert(a, n).lage + ' ' + n.geraete.map(g => K.kurzNr(g.NR)).join(' ')).toLowerCase().includes(q));
   return kopf(l.AL_STREET || d.kopf.NR, d.typ.name + ' · ' + d.kopf.NR) + `<main>${a.rueck ? rueckInfo(a) : a.vomBuero ? `<div class="tipp schlecht"><b>Vom Büro zurückgegeben:</b> ${esc(a.vomBuero)}</div>` : ''}
   ${a.konflikt && !a.rueck ? `<div class="tipp warn"><b>Auf einem anderen Handy wurde weitergearbeitet</b> (${esc(uhrzeit(a.konflikt.am))}). Welcher Stand soll gelten? Der andere wird ersetzt.<div class="reihe"><button class="b sm" data-t="standAnderes">Stand vom anderen Handy</button><button class="b zweit sm" data-t="standHier">Stand auf diesem Handy</button></div></div>` : ''}<p id="sich" class="mut">${sichText(a)}</p>
+  ${HZR.karte(a)}
   <details class="block" ${angefangen(a) ? '' : 'open'}><summary>Auftragsdaten</summary><dl>${zeile('Adresse', adr && `<a href="https://maps.google.com/?q=${encodeURIComponent(adr)}" target="_blank" rel="noopener">${esc(adr)}</a>`)}${zeile('Termin', esc(terminText(d)))}${zeile('Auftrag', esc(d.kopf.DESC))}${zeile('Arbeiten', esc(d.kopf.ARBEIT))}${zeile('Hinweis', esc(l.AL_REMARK_AUFTR))}${zeile('Hausmeister', [esc(l.AL_HM_NAME), tel(l.AL_HM_TELE)].filter(Boolean).join(', '))}${zeile('Verwaltung', [esc(d.hv.HV_NAME), tel(d.hv.HV_TELEFON)].filter(Boolean).join(', '))}${zeile('Bearbeiter', [esc(d.kopf.SB_NAME), tel(d.kopf.SB_TELE)].filter(Boolean).join(', '))}</dl>
   ${d.material.length ? `<h3>Material</h3><ul class="mat">${d.material.map(m => `<li><b>${esc(m.ZA_ANZ)} ×</b> ${esc(m.ZE_HERSTZ || m.ZA_DESC)}</li>`).join('')}</ul>` : ''}</details>
   ${a.rueck || lese(a).typ.rwm ? '' : artKarte(a)}
   ${lese(a).ne.length > 6 ? `<input class="suche" data-nesuche placeholder="Nutzeinheit, Name oder Gerätenummer" value="${esc(hier().q || '')}">` : ''}
-  <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n); return `<button class="karte ne" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
+  <div id="treffer">${ne.map(n => { const w = neWert(a, n), f = neFortschritt(a, n), am = HZR.neFarbe(a, n); return `<button class="karte ne ${am?.klasse || ''}" data-t="ne" data-ne="${esc(n.id)}"><div class="z1"><b>${esc(n.id)}${w.lage ? ' · ' + esc(w.lage) : ''}</b>${am?.marke || neMarke(w.stat)}</div><p>${esc(w.name || 'Ohne Namen')}</p><p class="mut">${f.soll ? f.ist + ' von ' + f.soll + ' Geräten erledigt' : n.geraete.length ? n.geraete.length + ' Geräte, bereits erledigt' : 'Keine Geräte im Auftrag'}${f.extra ? ' · ' + f.extra + ' zusätzlich' : ''}</p></button>`; }).join('') || '<p class="leer">Nichts gefunden.</p>'}</div>
   ${gtwHtml(a)}
+  ${HZR.knopf(a)}
   <button class="b zweit" data-t="abl">Funkablesung</button>
   ${a.rueck ? '' : `<button class="b zweit" data-t="neNeu">Nutzeinheit hinzufügen</button>${feld('memo', 'Bemerkung zum Auftrag', a.erf.memo, { mehr: 1 })}`}</main>${a.rueck ? '' : `<footer><button class="b" data-t="abschluss">Auftrag abschließen</button></footer>`}`;
 }
@@ -265,6 +269,7 @@ function seiteNe() {
   const besuche = [0, 1, 2, 3, 4].map(i => e.tm?.[i]?.date ? e.tm[i] : n.tm[i]?.date ? n.tm[i] : null).filter(Boolean);
   return kopf('NE ' + nr + (w.lage ? ' · ' + w.lage : ''), w.name, neMarke(w.stat)) + `<main>
   ${besuche.length ? `<div class="tipp warn"><b>Nicht angetroffen:</b> ${besuche.map(t => esc(t.date)).join('; ')}</div>` : ''}
+  ${HZR.neTipp(a, n)}
   ${nutzerTeil(w, nutzer, zu)}
   ${gesperrt ? `<section class="block kompakt"><h2>2. Geräte</h2><p class="mut">${n.geraete.length ? n.geraete.length + ' Geräte im Auftrag. ' : ''}Geht weiter, sobald Name und Lage eingetragen sind.</p></section>` : `<h2 class="schritt">2. Geräte</h2>
   ${alt || neu ? alt + neu : '<p class="leer">Noch keine Geräte erfasst.</p>'}
@@ -281,7 +286,7 @@ function bestandHtml(a, nr) {
   return `<section class="block"><h2>Gerätebestand</h2><table class="best"><tr><th>Geräteart</th><th>Vorher</th><th>Nachher</th></tr>${p.zeilen.map(z => `<tr><td>${esc(z.name)}</td><td>${z.vor}</td><td><b>${z.nach}</b></td></tr>`).join('')}</table>${p.fehler.length ? `<div class="tipp schlecht">${p.fehler.map(esc).join('<br>')}</div>` : ''}${p.buero.length ? `<div class="tipp warn"><b>Bitte prüfen, geht zur Freigabe ins Büro:</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : ''}</section>`;
 }
 // ───────────────────────── Seite: Gerät ─────────────────────────
-const ger = () => { const h = hier(), a = auftrag(); if (h.s === 'gtw') return (a.erf.gtw || []).find(x => x.uid === h.uid); const l = a.erf.ne[h.ne]?.geraete || []; return h.uid ? l.find(x => x.uid === h.uid) : l.find(x => x.art === 'bestand' && x.id === h.id); };
+const ger = () => { const h = hier(), a = auftrag(); if (h.s === 'hzr') return a.erf.hzr ||= {}; if (h.s === 'gtw') return (a.erf.gtw || []).find(x => x.uid === h.uid); const l = a.erf.ne[h.ne]?.geraete || []; return h.uid ? l.find(x => x.uid === h.uid) : l.find(x => x.art === 'bestand' && x.id === h.id); };
 const origin = () => { const h = hier(); return h.id ? neListe(auftrag()).find(n => n.id === h.ne)?.geraete.find(g => g.id === h.id) : null; };
 const istRwm = (g, o) => g.art === 'rwm' || (o?.TYP || g.typ) === '1500';
 const abweichend = (z, typ) => { const pl = lese(auftrag()).material.filter(m => m.ZE_KEY && m.TYP === typ); return pl.length > 0 && !!z.key && !pl.some(m => m.ZE_KEY === z.key); };
@@ -419,6 +424,8 @@ function standInfo(g, o) {
 const pruefHtml = p => (p.buero.length ? `<div class="tipp"><b>Geht zur Freigabe ins Büro</b><ul>${p.buero.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : '') + (p.fehler.length ? `<div class="tipp schlecht"><b>Noch zu ergänzen</b><ul>${p.fehler.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '') + (p.hinweise.length ? `<div class="tipp warn"><b>Bitte prüfen</b><ul>${p.hinweise.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
 
 // ───────────────────────── Seite: Abschluss ─────────────────────────
+const w0 = (a, n) => neWert(a, n).stat;
+const hzrPruefe = (a, ids, teil) => { if (!G.dabei(lese(a), a.erf, ids, teil)) return { fehler: [], buero: [] }; const r = G.abschluss(lese(a), a.erf, HZR.vor(a)); return { fehler: r.fehler, buero: r.buero.map(x => ({ ne: '', ...x })) }; };
 function abschlussLage(a) {
   const d = lese(a), f = a.konflikt ? ['Auf einem anderen Handy wurde weitergearbeitet. Bitte zuerst im Auftrag wählen, welcher Stand gilt.'] : [], h = [], ne = neListe(a);
   for (const n of ne) {
@@ -429,7 +436,9 @@ function abschlussLage(a) {
     if (e && (+w.stat === 1 || +w.stat === 3)) K.nutzerFehlt(n.id, w).forEach(x => f.push('NE ' + n.id + ': ' + x + ' fehlt.'));
   }
   if (!a.teilFix) for (const g of a.erf.gtw || []) { const p = K.pruefeGtw(d, a.erf, g); if (!g.ok || p.fehler.length) f.push('Gateway ' + (g.nr || 'ohne Nummer') + ': ' + (p.fehler[0] || 'noch nicht als fertig bestätigt.')); }
-  return { ne, fertig: ne.filter(n => neWert(a, n).stat > 0), offen: ne.filter(n => !neWert(a, n).stat), f, h, b: K.pruefeAuftrag(d, a.erf, null, !!a.teilFix) };
+  // Beim Teilabschluss geht der Heizraum mit der Allgemeineinheit, sonst mit dem letzten Teil
+  const hz = hzrPruefe(a, ne.filter(n => w0(a, n) > 0).map(n => n.id), !!a.teilFix || !!hier().teil); f.push(...hz.fehler);
+  return { ne, fertig: ne.filter(n => neWert(a, n).stat > 0), offen: ne.filter(n => !neWert(a, n).stat), f, h, b: [...K.pruefeAuftrag(d, a.erf, null, !!a.teilFix), ...hz.buero] };
 }
 function seiteAbschluss() {
   const a = auftrag(), l = abschlussLage(a), teil = hier().teil, d = lese(a), zahl = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, neu: 0 };
@@ -462,6 +471,7 @@ function funkEigene() {
   return m;
 }
 const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
+const HZR = baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), feld, auswahl, wahl, fotoFeld, marke, raumName, neWert, neListe, anlageNr, nachtermin: (a, nr, memo) => { const e = erfNe(a, nr); Object.assign(e, { datum: K.datumZeit(new Date()), stat: 2, code: e.code ?? '', memo: e.memo || memo }); } });
 const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, lese, neListe, neWert, raumName, bund: FUNK.bund, oeffne: (a, ne, id, uid) => {
   // Zuerst die Nutzeinheit auf den Weg legen, dann das Gerät: „Zurück“ führt so in die Einheit
   hier().y = scrollY; gehe({ s: 'ne', a, ne }); if (auftrag().rueck) return;
@@ -470,7 +480,7 @@ const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, 
 } });
 
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { ...FUNK.seiten, ...ABL.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
+const SEITEN = { ...FUNK.seiten, ...ABL.seiten, ...HZR.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -489,7 +499,9 @@ function neuesZt(o, rwm) { const b = { nr: '', einbau: jetztDatum(), raum: o.RAU
 function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x => x.std)?.g; return { ...(g ? { key: g.key, name: g.n, herst: g.h } : { key: '', name: '', herst: '' }), ...(w === 'ein' ? { abwGrund: artGrund(o.TYP, w, g?.key) } : {}) }; }
 const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => Z.stamm?.geraete.find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
 
-function geaendert(g) { queueMicrotask(fuss); g.ok = false; const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
+// Split-Zähler am Namen erkennen; der Monteur kann es ändern
+function splitVor(z, typ) { if (!z || typ !== '200') return; if (G.istSplit(z.name)) { if (!+(z.bauart || 0)) { z.bauart = '2'; z.splitAuto = true; } } else if (z.splitAuto) { z.bauart = ''; delete z.splitAuto; } }
+function geaendert(g) { queueMicrotask(fuss); g.ok = false; splitVor(g, g.typ); splitVor(g.zt, g.typ); const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
 
 document.addEventListener('input', ev => {
   const t = ev.target;
@@ -515,6 +527,7 @@ function uebernimm(t, fertig) {
   const a = auftrag();
   if (s === 'auftrag') { a.erf.memo = v; return merke(a); }
   if (s === 'ne') { const e = erfNe(a, hier().ne); e[f] = v; e.datum = K.datumZeit(new Date()); e.stat ??= 0; e.code ??= ''; e.memo ??= ''; return merke(a); }
+  if (s === 'hzr') return HZR.eingabe(f, v, fertig);
   if (s === 'gtw') {
     const g = ger();
     if (f === 'nr') { v = v.replace(/[\s:-]/g, '').toUpperCase(); if (g.barcode && K.barcodeGtw(g.barcode)?.nr !== v) g.barcode = ''; const w = $('[data-tipp=""]'); w.hidden = !v || !!g.barcode; }
@@ -680,11 +693,17 @@ async function holen(leise) {
       // Sicherung und Artikel dürfen das Laden der Aufträge nicht aufhalten
       const zurueckgeholt = await sicherungAbgleich().catch(() => 0); if (zurueckgeholt) wieder = true; sichereAlle();
       await artAbgleich().catch(() => {});
+      await gruppenHolen().catch(() => {});
       await FUNK.auffrischen().catch(() => {});
     }
     if (probleme.length) melde(probleme.join(' '), 'schlecht'); else if (wieder) melde('Angefangene Arbeit aus der Sicherung geladen.', 'gut'); else if (!leise) melde(neu ? neu + (neu === 1 ? ' neuer Auftrag.' : ' neue Aufträge.') : 'Alles aktuell.', 'gut');
   } catch (e) { if (!leise) melde(e.message, 'schlecht'); }
   Z.laedt = false; if (['liste', 'einst'].includes(hier().s)) neuMalen();
+}
+// Nutzergruppen der eigenen Liegenschaften, bleiben für die Arbeit ohne Netz auf dem Gerät
+async function gruppenHolen() {
+  const anl = [...new Set(Z.auftraege.filter(a => !a.demo && !a.rueck && anlageNr(a) !== a.id).map(anlageNr))]; if (!anl.length) return; const x = await S.gruppen(anl); if (!Array.isArray(x?.gruppen)) return;
+  const l = Object.fromEntries(anl.map(n => [n, { ...(x.heizung.find(h => h.a === n) || {}), gruppen: x.gruppen.filter(g => g.a === n) }])); Z.gruppen = { ...Z.gruppen, ...l, '': { hzt: x.hzt || '' } }; await DB.setzeWert('gruppen', Z.gruppen); if (hier().s === 'auftrag') neuMalen();
 }
 async function schliesseAb() {
   const a = auftrag(), l = abschlussLage(a); if (l.f.length) return neuMalen();
@@ -692,13 +711,16 @@ async function schliesseAb() {
   const teil = !a.teilFix && !!hier().teil && l.offen.length > 0 && l.fertig.length > 0, jetzt = new Date();
   const r = K.erzeugeRuecklauf(a.xml, a.erf, { mitaNr: Z.einst.monteurNr || (a.demo ? '99' : ''), jetzt, datei: a.datei, teil: teil || !!a.teilFix });
   const ids = teil ? l.fertig.map(n => n.id) : Object.keys(a.erf.ne), erfTeil = { memo: a.erf.memo, ne: Object.fromEntries(ids.filter(n => a.erf.ne[n]).map(n => [n, structuredClone(a.erf.ne[n])])), gtw: teil || a.teilFix ? [] : structuredClone(a.erf.gtw || []) };
+  const mitHzr = G.dabei(lese(a), a.erf, ids, teil || !!a.teilFix) && !!a.erf.hzr && !a.erf.hzr.weg, vor = HZR.vor(a); if (mitHzr) { erfTeil.hzr = structuredClone(G.fest(lese(a), a.erf, vor)); if (['2', '9'].includes(lese(a).kopf.TYP) && G.hztFrei(Z.gruppen['']?.hzt, erfTeil.hzr.anlage)) r.xml = G.setzeHzt(r.xml, G.hztFelder(lese(a), a.erf, vor)); }
   const unterschriften = []; for (const n of ids) { const x = a.erf.ne[n]?.sig; if (x?.f && await DB.foto(x.f)) unterschriften.push({ ne: n, name: x.name, d: x.d, f: x.f }); }
-  const rueck = { ...r, fotos: K.fotosImXml(r.xml).filter(f => f.startsWith(K.basisName(a.datei) + '-')), teil: teil || !!a.teilFix, erf: erfTeil, pruefung: K.pruefeAuftrag(lese(a), a.erf, ids, teil || !!a.teilFix), unterschriften, zeit: +jetzt, status: 'wartet', mitaNr: Z.einst.monteurNr, serverId: a.serverId, gesichert: a.sich?.hoch || [] };
+  const rueck = { ...r, fotos: K.fotosImXml(r.xml).filter(f => f.startsWith(K.basisName(a.datei) + '-')), teil: teil || !!a.teilFix, erf: erfTeil, pruefung: [...K.pruefeAuftrag(lese(a), a.erf, ids, teil || !!a.teilFix), ...hzrPruefe(a, ids, teil || !!a.teilFix).buero], unterschriften, zeit: +jetzt, status: 'wartet', mitaNr: Z.einst.monteurNr, serverId: a.serverId, gesichert: a.sich?.hoch || [] };
   // Fotos aus einem früheren Durchgang liegen nicht auf diesem Gerät und müssen auch nicht erneut übertragen werden
   const da = []; for (const f of rueck.fotos) if (await DB.foto(f)) da.push(f); rueck.fotos = da;
+  // Heizraumfotos, die nicht in der AbSys-Datei stehen, bleiben wie Unterschriften nur in unserem System
+  if (mitHzr) for (const x of [...(erfTeil.hzr.fotos || []), ...(erfTeil.hzr.tuer || [])]) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Heizraum', d: x.d, f: x.f });
   if (teil) {
     const rest = K.restAuftrag(a.xml, a.erf); rueck.rest = rest.xml;
-    const erf = K.leer(); erf.gtw = a.erf.gtw || []; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
+    const erf = K.leer(); erf.gtw = a.erf.gtw || []; if (mitHzr) erf.hzr = { weg: true }; else if (a.erf.hzr) erf.hzr = a.erf.hzr; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
     const fertig = { ...a, id: r.datei, rueck }; for (const k of ['vomBuero', 'sich', 'konflikt', 'zwang']) delete fertig[k]; await DB.speichereAuftrag(fertig);
     for (const f of [...rueck.fotos, ...unterschriften.map(u => u.f)]) { const x = await DB.foto(f); await DB.speichereFoto({ ...x, auftrag: fertig.id }); }
     Z.auftraege.push(fertig); Object.assign(a, { xml: rest.xml, erf, rest: true });
@@ -744,10 +766,10 @@ const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
-  ...FUNK.tun, ...ABL.tun,
+  ...FUNK.tun, ...ABL.tun, ...HZR.tun,
   zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
-  demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_AUFTRAG, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); male(); },
+  demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_HEIZRAUM, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); Z.gruppen[anlageNr(Z.auftraege.at(-1))] = DEMO_GRUPPEN; DB.setzeWert('gruppen', Z.gruppen); male(); },
   auftrag: t => { hier().y = scrollY; gehe({ s: 'auftrag', a: t.dataset.id }); },
   ne: t => { hier().y = scrollY; gehe({ s: 'ne', a: hier().a, ne: t.dataset.ne }); },
   geraet: t => {
@@ -915,7 +937,7 @@ document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]
 
 // ───────────────────────── Start ─────────────────────────
 (async () => {
-  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel, Z.artOffen, Z.geraet] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {}), DB.wert('artOffen'), DB.wert('geraet')]); Z.einst = await DB.wert('einst') || Z.einst; }
+  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel, Z.artOffen, Z.geraet, Z.gruppen] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {}), DB.wert('artOffen'), DB.wert('geraet'), DB.wert('gruppen').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
   catch { $('#app').innerHTML = '<main><div class="tipp schlecht"><b>Dieser Browser kann keine Daten auf dem Gerät speichern.</b> Bitte kein privates Fenster verwenden.</div></main>'; return; }
   for (const a of [...Z.auftraege]) { if (a.rueck) delete a.rueck.laeuft; try { lese(a); } catch { Z.auftraege = Z.auftraege.filter(x => x !== a); } }
   if (!Z.geraet) { Z.geraet = (uid() + uid()).replace(/[^a-z0-9]/g, ''); DB.setzeWert('geraet', Z.geraet); }

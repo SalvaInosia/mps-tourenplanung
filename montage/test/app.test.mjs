@@ -118,8 +118,12 @@ test('Neuaufnahme: leere Wohnung, nur neue Geräte', async t => {
   await tipp('[data-t=geraetFertig]'); assert.match(await p.locator('#pruef').innerText(), /Aufmaß fehlt/);
   await f('hk.grp').selectOption('5'); await p.locator('span:text-is("Anzahl Glieder")').waitFor(); await f('hk.art').fill('rr'); await f('hk.lang').fill('10'); await f('hk.hoch').fill('600'); await f('hk.tief').fill('110'); await f('hk.g').fill('50'); await f('hk.h').fill('500').catch(() => {}); await mach('hk.fotos');
   await tipp('[data-t=geraetFertig]'); await p.getByText('8802').first().waitFor({ timeout: 3000 }); assert.equal(await p.locator('#pruef').count(), 0, await p.locator('#pruef').innerText().catch(() => ''));
-  await tipp('[data-t=neFertig]'); await tipp('[data-t=abschluss]'); await p.locator('[data-t=senden]').waitFor(); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
+  // Heizraum ist bei der Neuaufnahme Pflicht: ohne ihn bleibt der ganze Auftrag offen
+  await tipp('[data-t=neFertig]'); await p.locator('.ampel.rot [class*=schlecht]').first().waitFor(); await tipp('[data-t=abschluss]'); await p.locator('[data-f=teil][value="0"]').check(); await p.getByText('Heizraum: Brennstoff fehlt.').waitFor(); assert.ok(await p.locator('[data-t=senden]').isDisabled()); await tipp('[data-t=zurueck]');
+  await tipp('.ampel[data-t=hzr]'); await tipp('[data-t=hzrKein]'); await p.getByText('Foto der verschlossenen Tür fehlt').waitFor(); await mach('tuer'); await p.locator('header .marke.warn').waitFor(); if (process.env.BILDER) await p.screenshot({ path: process.env.BILDER + '/hzr-kein.png' }); await tipp('footer [data-t=zurueck]'); await p.locator('.ampel.gelb').first().waitFor();
+  await tipp('[data-t=abschluss]'); await p.locator('[data-f=teil][value="0"]').check(); await p.getByText('Kein Zugang zum Heizraum').waitFor(); await tipp('[data-t=senden]'); await tipp('[data-t=ja]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
   const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
+  assert.deepEqual(r.pruefung.filter(x => x.art === 'heizraum').map(x => x.text), ['Kein Zugang zum Heizraum']); assert.equal(r.unterschriften.filter(x => /-HT-/.test(x.f)).length, 1); assert.doesNotMatch(r.xml, /HZT_MEMO>K|-HT-/);
   assert.match(r.datei, /^ZTN-A-2026-9002_/); assert.match(r.xml, /<NU_NAME>Frau Neu</); assert.match(r.xml, /<LAGE>EG LI</); assert.equal(r.xml.match(/<AA_NEW_METER ID=/g).length, 2); assert.doesNotMatch(r.xml, /<AA_METER ID=|AUSBAU>\d|AA_ZT_METER ID=/); assert.match(r.xml, /<EINBAU_STD>0\.125</); assert.match(r.xml, /<HKM_ART>RR</); assert.ok(!r.pruefung.some(x => x.art === 'bestand'), JSON.stringify(r.pruefung));
   assert.deepEqual(fehler, []);
 });
@@ -148,11 +152,11 @@ test('Raumsuche, Rauchmelder aufnehmen, Gerätesuche über alle Arten, Gateway',
   // Gateway fehlt laut Materialliste: Erinnerung beim Abschluss
   await tipp('[data-t=abschluss]'); await p.getByText('Gateway noch nicht erfasst.').waitFor(); await tipp('[data-t=zurueck]');
   await tipp('[data-t=gtwNeu]'); await p.evaluate(() => MPS_TEST.scan('70B3D50000A1B2C3')); assert.equal(await f('nr').inputValue(), '70B3D50000A1B2C3'); await tipp('.waehle'); await tipp('.kz'); assert.equal(await f('portal').inputValue(), '10'); await R.fill('ar'); await R.press('Enter'); await tipp('[data-t=gtwFertig]'); await sagt(/Lage fehlt/); await f('lage').fill('EG'); await mach('fotos'); await foto('gateway'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await tipp('[data-t=gtwFertig]'); await p.locator('.ger', { hasText: '70B3D50000A1B2C3' }).waitFor(); await foto('auftrag');
-  await tipp('[data-t=abschluss]'); assert.equal(await p.getByText('Gateway noch nicht erfasst.').count(), 0); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
+  await tipp('[data-t=hzr]'); await tipp('[data-t=hzrOhne]'); await tipp('footer [data-t=zurueck]'); await tipp('[data-t=abschluss]'); assert.equal(await p.getByText('Gateway noch nicht erfasst.').count(), 0); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor();
   const r = await p.evaluate(() => MPS_TEST.zustand().auftraege.find(a => a.rueck).rueck);
   assert.match(r.xml, /<AA_RWM_NEW ID="0001-1500-000007700001">[\s\S]*<EINBAU\/>[\s\S]*<ATYEAR>2031</); assert.match(r.xml, /Vorhanden, nur aufgenommen \(Fremdgerät\), Einbaudatum unbekannt/);
   assert.match(r.xml, /<AA_GTW_LIST><AA_GTW_NEW ID="3000-00A1B2C3"><GTW_NR>00A1B2C3<\/GTW_NR><GTW_NR_LONG>70B3D50000A1B2C3</); assert.equal(r.fotos.length, 2); assert.equal(r.fotos.filter(x => /-GTW-/.test(x)).length, 1); assert.equal(r.erf.gtw.length, 1);
-  assert.deepEqual(r.pruefung.map(x => x.art).sort(), ['gateway', 'ohneDatum']); assert.deepEqual(fehler, []);
+  assert.deepEqual(r.pruefung.map(x => x.art).sort(), ['gateway', 'heizraum', 'ohneDatum']); assert.deepEqual(fehler, []);
 });
 
 test('Heizkörper: Bibliothek, Formmerkmale als Bilder, Übernahme, Maßprüfung', async t => {
@@ -313,4 +317,27 @@ test('Funkablesung: Liste aus dem Auftrag, Ergebnis prüfen, ins Gerät springen
   // Reine Ablesung
   await tipp('[data-t=abl]'); await p.getByText('Ablesung ohne Auftrag').waitFor(); assert.equal(await p.locator('.stapel .karte').count(), 0); await oeffne(); await p.getByText('Kaltwasser (0x07)').waitFor(); await foto('rein'); const [x] = await Promise.all([p.waitForEvent('download'), tipp('[data-t=ablSpeichern]')]); assert.equal(x.suggestedFilename(), 'Haus_korrigiert.csv'); assert.deepEqual(new Uint8Array(readFileSync(await x.path())), bereite(T.ablCsv()).bytes);
   await p.locator('[data-abldatei]').setInputFiles({ name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from('a;b\n1;2') }); await p.getByText('keine Ablesedatei der Engelmann-Software').waitFor(); assert.deepEqual(fehler, []);
+});
+test('Heizraum: Zähler tauschen, Zuordnung übernehmen, Farben, Teilabschluss', async t => {
+  const srv = http.createServer((q, a) => { const f = D + (q.url.split('?')[0].slice(1) || 'index.html'); if (!existsSync(f)) { a.writeHead(404); return a.end(); } a.writeHead(200, { 'content-type': TYP[f.split('.').pop()] }); a.end(readFileSync(f)); }).listen(0);
+  const b = await chromium.launch(); t.after(async () => { await b.close(); srv.closeAllConnections(); srv.close(); });
+  const p = await (await b.newContext({ ...devices['Pixel 7'], locale: 'de-DE' })).newPage(), fehler = []; p.setDefaultTimeout(6000); p.on('pageerror', e => fehler.push(e.message));
+  const tipp = s => p.locator(s).first().click(), f = n => p.locator(`#app [data-f="${n}"]`), png = readFileSync(D + 'icon-512.png'), foto = async n => { if (bild) await p.screenshot({ path: `${bild}/hzr-${n}.png`, fullPage: true }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); };
+  const mach = async ziel => { const v = await p.locator('.foto img[src]').count(); await p.locator(`[data-foto-neu="${ziel}"]`).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png }); await p.locator(`.foto img[src] >> nth=${v}`).waitFor(); };
+  await p.goto(`http://127.0.0.1:${srv.address().port}/`); await tipp('[data-t=demo]'); await tipp('.karte'); assert.equal(await p.locator('.ampel.rot').count(), 2); await foto('auftrag');
+  // Kein Zugang setzt den Nachtermin und lässt sich zurücknehmen
+  await tipp('.ampel[data-t=hzr]'); await foto('offen'); await tipp('[data-t=hzrKein]'); const ne = () => p.evaluate(() => MPS_TEST.zustand().auftraege[0].erf.ne['2000']); assert.equal((await ne()).stat, 2); await tipp('[data-t=hzrOffen]'); assert.equal((await ne()).stat, 0); assert.equal((await ne()).memo, ''); await tipp('footer [data-t=zurueck]');
+  await tipp('.karte.ne[data-ne="2000"]');
+  for (const [i, nr] of [[0, '7001'], [1, '7002']]) {
+    await tipp(`.ger >> nth=${i}`); await p.locator('[data-f=status][value="1"]').check(); await f('grund').selectOption('Eichtausch'); await f('stand').fill('42000'); if (await f('stichNein').count()) await f('stichNein').check(); await mach('fotos'); await f('zt.nr').fill(nr); await f('zt.tippGrund').selectOption({ index: 1 });
+    await tipp('.waehle'); await p.locator('.kz', { hasText: i ? 'Split' : 'Kompakt' }).first().click(); if (await f('zt.abwGrund').count()) await f('zt.abwGrund').fill('x'); if (i) assert.ok(await p.locator('[data-f="zt.bauart"][value="2"]').isChecked(), 'Split wird erkannt'); else await p.locator('[data-f="zt.bauart"][value="1"]').check();
+    await p.locator(`[data-f="zt.hzww"][value="${i ? 1 : 2}"]`).check(); await mach('zt.fotos'); await tipp('[data-t=geraetFertig]'); if (await p.locator('#blatt [data-t=ja]').isVisible().catch(() => false)) await tipp('#blatt [data-t=ja]'); await p.getByText('Neu: ' + nr).waitFor().catch(async e => { console.log(await p.locator('#pruef').innerText()); throw e; });
+  }
+  await tipp('[data-t=hzr]'); await p.getByText('7001 (vorher 6001): Warmwasser').waitFor(); await foto('passt'); await tipp('[data-t=hzrPasst]'); await p.locator('[data-zaehler="7001"] .marke.gut').waitFor();
+  await tipp('[data-zaehler="7002"] [data-art="?"]'); await p.locator('header .marke.warn').waitFor(); await p.getByText('Zuordnung vor Ort nicht klar').waitFor(); await foto('gelb');
+  await tipp('[data-zaehler="7002"] [data-g="2"]'); await p.locator('header .marke.gut').waitFor(); await f('brst').selectOption('Gas (kWh)'); await f('stand').fill('1234,5'); await f('stand').blur(); await mach('fotos'); await foto('gruen'); await tipp('footer [data-t=zurueck]'); await tipp('[data-t=zurueck]'); assert.equal(await p.locator('.ampel.gruen').count(), 2); await foto('auftrag-gruen');
+  // Teilabschluss: Heizraum geht mit der Allgemeineinheit und wird im Rest nicht noch einmal verlangt
+  await tipp('[data-t=abschluss]'); await tipp('[data-t=senden]'); await p.getByText('Fertig, aber noch nicht gesendet.').waitFor(); const z = await p.evaluate(() => { const l = MPS_TEST.zustand().auftraege; return { r: l.find(a => a.rueck).rueck, rest: l.find(a => !a.rueck) }; });
+  assert.deepEqual(z.r.erf.hzr.liste.map(x => [x.nr, x.alt, x.art, x.bez, x.g]), [['7001', '6001', 'ww', '', 1], ['7002', '6002', 'hk', 'Vorderhaus', 2]]); assert.equal(z.r.erf.hzr.stand, '1234.5'); assert.ok(!z.r.pruefung.some(x => x.art === 'heizraum')); assert.equal(z.r.unterschriften.length, 1); assert.doesNotMatch(z.r.xml, /HZT_KEY/); assert.deepEqual(z.rest.erf.hzr, { weg: true });
+  await tipp('[data-t=zurueck]'); await p.locator('.karte', { hasText: 'Rest' }).click(); await p.locator('.karte.ne').first().waitFor(); assert.equal(await p.locator('.ampel').count(), 0); assert.deepEqual(fehler, []);
 });
