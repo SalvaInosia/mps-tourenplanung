@@ -144,6 +144,12 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
+- [ ] **Heizraum aufnehmen** (eigene Freigabe nötig). AbSys hat dafür den Block `HZT_KEY` in ZTA und ZTN, nicht in ZNE. Unsere App reicht ihn bisher unverändert durch.
+  - Trennung Heizung/Warmwasser (`HZT_HZWW_MODE` 0 bis 5) mit Zähler und NE aus dem Auftrag, Brennstoff und Stand, Temperaturen, Grundkostenanteile, Beginn der ersten Abrechnung, Bemerkung, vier Fotos.
+  - Nutzergruppen: dafür gibt es in der AbSys-App kein eigenes Feld. Eigene Aufnahme in unserer App, nach AbSys nur als lesbarer Text in der Bemerkung. Vorher mit dem Büro klären.
+  - Vor dem Einsatz Testimport in der Testliegenschaft, es gibt keinen ausgefüllten Rückläufer als Vorlage.
+- [ ] **Inbetriebnahmeprotokoll Wärmezähler (PTB TR K 9)** (eigene Freigabe nötig). AbSys hat `WMZ_PROT` und das Datenblatt `WMZ_SPLIT_PROT`. Bekanntes vorbelegen, Unterschrift des Monteurs, PDF für die Akte. Feldumfang gegen die aktuelle Richtlinie prüfen, Testimport nötig.
+
 ### Weitere Punkte
 
 - [ ] **Testimport Gateway und vorhandener Rauchmelder ohne Einbaudatum** in der Testliegenschaft, vor dem echten Einsatz.
