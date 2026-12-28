@@ -106,7 +106,8 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 
 ### Darstellung
 
-- Name der App: Messpilot. Kältezähler heißen in AbSys `KTZ` (Typ 500), in der App KMZ.
+- Name der App: Messpilot. Kältezähler sind in der App eine eigene Art (500). Artikel mit „KMZ“ im Namen gehen als Wärmezähler (200 / WMZ) in die Datei, weil sie im Haus dort als Typ KMZ geführt werden. KTZ-Artikel erscheinen nur, wenn der Katalog keine KMZ-Artikel hat oder ein vorhandenes KTZ-Gerät getauscht wird.
+- Umschalter Montage und Büro für die Rollen `buero` und `verwalter`, mit der Zahl der wartenden Aufträge.
 - Geräteliste je Nutzeinheit nach Geräteart: Heizkostenverteiler, Wärmezähler, Kältezähler, Warmwasser, Kaltwasser, Rauchmelder. „Fertig, nächstes Gerät“ folgt derselben Reihenfolge (`laufweg` in `src/kern.js`).
 - Hell, Dunkel oder Automatisch über das Kreis-Symbol oben rechts, je Gerät gemerkt. Farben stehen nur als Variablen am Anfang von `src/stil.css`, Symbole und Umschalter in `src/zeichen.js`.
 
@@ -114,8 +115,8 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 
 - Für einzelne Stellen, an denen erfasst werden muss, aber kein Gerät eingebaut werden kann. Wohnungen ohne Zugang gehören in die Abrechnung, nicht hierher.
 - Der Monteur gibt Art, Raum, Grund, „nachrüstbar“ und ein Foto an, bei Heizkörpern freiwillig die Maße. Die App vergibt die Nummer `S` + Nutzeinheit vierstellig + `Z` + laufende Stelle, z. B. `S0003Z01`. Schätzzähler, die schon im Auftrag stehen, zählen mit.
-- Der Auftrag wartet immer auf die Freigabe. Das Büro bestätigt jede Stelle, danach steht sie im Reiter „Schätzzähler“ zum Anlegen in AbSys von Hand und zum Abhaken.
-- In die Datei für AbSys kommt nichts davon, die Fotos bleiben in unserem System.
+- Gibt es im Katalog für die Art einen Artikel „Schätzzähler …“, geht die Stelle als neues Gerät (`AA_NEW_METER`, Stand 0) mit Foto und Grund direkt in die Datei, ohne Freigabe. AbSys setzt den Typ HKVS, WWZS oder KWZS (Testimport 28.12.2026, WMZS noch nicht gesehen). Der Reiter „Schätzzähler“ erinnert an die kurze Kontrolle.
+- Ohne passenden Artikel und bei Kältezählern wartet der Auftrag auf die Freigabe, und das Büro legt den Schätzzähler von Hand an.
 - **Warmwasser im Heizraum:** Bei der Neuaufnahme fragt die App nach dem Wärmezähler für Warmwasser, solange die zugeordneten Zähler das nicht beantworten. „Nein“ geht als Hinweis ins Büro.
 - Regeln und Seite in `src/ohne.js`, Datenbank in `server/06-ohne-zaehler.sql` (zwei Funktionen, keine Tabelle). Ohne sie geht alles außer dem Reiter „Schätzzähler“.
 
@@ -173,7 +174,7 @@ Gesammelt während des Tests, gebaut wird erst nach dem Test und nach Freigabe.
   - Eigene Geräte ohne Empfang mit ähnlichen fremden Nummern vergleichen (Zahlendreher, fehlende Ziffer) und als Vorschlag zeigen.
   - Testimport in der Testliegenschaft und Vergleich Gerät für Gerät, danach eine echte Liegenschaft parallel zum bisherigen Weg.
 
-- [ ] **Schätzzähler nach AbSys** (Erfassung und Büro gebaut, siehe „Messstelle ohne Zähler“). Testimport nötig: Nimmt AbSys „S“ in der Nummer an, wie heißt der Gerätetyp je Art, darf dieselbe Nummer in zwei Liegenschaften stehen? Danach Angebotsvorschlag bei „nachrüstbar“, Ampel je Liegenschaft und Schreiben an die Hausverwaltung.
+- [x] **Schätzzähler nach AbSys** (gebaut, siehe „Messstelle ohne Zähler“). Offen: Schätzung für Kältezähler, dieselbe Nummer in zwei Liegenschaften. Danach Angebotsvorschlag bei „nachrüstbar“, Ampel je Liegenschaft und Schreiben an die Hausverwaltung.
 - **Büro-Seite in der Tourenplanung** (in Abstimmung): eingebunden wie QuickOffer, bleibt auch allein lauffähig.
 - [ ] **Heizraum nach AbSys** (gebaut, noch nicht freigegeben, siehe „Heizraum und Nutzergruppen“). Testimport in der Testliegenschaft nötig, es gibt keinen ausgefüllten Rückläufer als Vorlage. Zu prüfen: Kommen Trennung, Zähler, Brennstoff, Grundkosten, Bemerkung und Fotos an? Bei zwei Wärmezählern: Steht Heizung in `HZT_ME1` und Warmwasser in `HZT_ME2`?
 - [ ] **Inbetriebnahmeprotokoll Wärmezähler (PTB TR K 9)** (eigene Freigabe nötig). AbSys hat `WMZ_PROT` und das Datenblatt `WMZ_SPLIT_PROT`. Bekanntes vorbelegen, Unterschrift des Monteurs, PDF für die Akte. Feldumfang gegen die aktuelle Richtlinie prüfen, Testimport nötig.

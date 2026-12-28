@@ -60,7 +60,7 @@ function knotenText(k) {
   const innen = k.c.map(knotenText).join('');
   return innen === '' ? kopf + '/>' : kopf + '>' + innen + '</' + k.t + '>';
 }
-import { befunde as ohneBefunde } from './ohne.js';
+import { befunde as ohneBefunde, inDatei as schaetzer } from './ohne.js';
 export const xmlSchreiben = w => '<?xml version="1.0" encoding="UTF-8"?>' + knotenText(w);
 
 const kinder = (k, t) => k.c.filter(x => typeof x === 'object' && (!t || x.t === t));
@@ -243,6 +243,16 @@ export const portalVon = herst => GTW_PORTALE.find(([, n]) => new RegExp(n, 'i')
 // Ergebnis: passende Katalogeinträge; die App schlägt nur vor, der Monteur bestätigt.
 const ARTIKEL = [[/^WME5011G4311/, /^QDS MK (warm|kalt) Ista 2"/i], [/^WME501[01]G6311/, /^QDS Messkapsel (warm|kalt) Typ: Allmess UP 6000/i], [/^WME5011T1011/, /^QDS APZ.*110 ?mm/i], [/^HMR5000G5[01]20/, /WMZ Kompakt MK 2" Qn 1,5/i], [/^HMR5000G1020/, /WMZ Kompakt 110 ?mm/i], [/^HMR5000G1120/, /WMZ Kompakt (110 ?mm|1,5 Qn 110)/i], [/^HMR500(AG2195|0G2120)/, /WMZ Ultraschal 2,5 Qn 130 ?mm 5,2/i]];
 const KREISE = [[/^(409|415|418|419|780)/, /Q-?Caloric 5/i], [/^(542|543|611)/, /HCA e2/i], [/^100/, /[µμu]on ?2/i]];
+// Kältezähler führt AbSys im Haus unter WMZ (Typ KMZ), nicht unter KTZ. Die App behandelt sie als eigene Art 500 und schreibt sie als 200.
+export const istKmz = n => /\bKMZ\b/i.test(n || ''), nurKmz = n => istKmz(n) && !/\bWMZ\b/i.test(n);
+const sichten = new WeakMap();
+// Auswahl für den Monteur: KMZ-Artikel stehen zusätzlich unter Kältezähler (als: '200'), Schätzzähler gibt es nur über „Messstelle ohne Zähler“
+export function auswahlKatalog(l) {
+  if (!l) return []; if (!sichten.has(l)) sichten.set(l, l.filter(g => !/^Schätzzähler\s/i.test(g.n)).flatMap(g => g.typ === '200' && istKmz(g.n) ? [g, { ...g, typ: '500', als: '200' }] : [g]));
+  return sichten.get(l);
+}
+// frei: neue Geräteart wählbar. Beim Tausch eines vorhandenen Geräts bleibt dagegen dessen Art in AbSys.
+export const imAngebot = (l, frei) => { const kmz = l.some(g => g.als); return l.filter(g => frei ? !(kmz && g.typ === '500' && !g.als) && !(g.typ === '200' && nurKmz(g.n)) : !g.als); };
 export const istFreieArt = typ => !!STYP_ZU_TYP[typ] && typ !== '1500';
 // Artikel einer Liegenschaft je Geräteart. w: 'ein' = Einbau, 'aus' = Ausbau (fremde Geräte, die nicht im Auftrag stehen).
 // Quellen: Auftrag (geplanter Ersatz ZE_KEY; Altartikel aus Bestand und ZA_DESC) und merk = { [typ]: { ein: { l: [key], fest }, aus: {…} } }
@@ -350,6 +360,7 @@ function bestandRwm(k, g, ne, mita) {
 }
 
 function neuesGeraet(g, ne, mita, rwmAlsMeter) {
+  if (g.typ === '500' && (istKmz(g.name) || istKmz(g.zt?.name))) g = { ...g, typ: '200', styp: 'WMZ', hzww: '0', ...(g.zt ? { zt: { ...g.zt, hzww: '0' } } : {}) };
   const id = [ne, g.typ, g.nr].join('-');
   // Stand der bisherigen App ab 9.02: neue Rauchmelder mit STATUS 1 (bis 8.92 war es 0)
   if (g.art === 'rwm') return rwmEl(rwmAlsMeter ? 'AA_METER' : 'AA_RWM_NEW', g.vorhanden ? { ...g, memo: vorhandenText(g), einbau: g.ohneDatum ? '' : g.einbau } : g, ne, mita, '1');
@@ -399,6 +410,7 @@ export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), d
       if (!m) throw new Error('Gerät ' + g.id + ' ist im Auftrag nicht vorhanden.');
       (m.t === 'AA_RWM' || text(m, 'TYP') === '1500' ? bestandRwm : bestandMeter)(m, g, nr, mitaNr);
     }
+    schaetzer(n).forEach(g => k.c.push(neuesGeraet({ ...g, styp: stypVon(g.typ) }, nr, mitaNr)));
     if (hinweisJeGeraet && n.datum && +n.stat === 2) for (const m of kinder(k, 'AA_METER'))
       if (text(m, 'NR') && text(m, 'TYP') !== '1500' && !+text(m, 'STATUS') && !(n.geraete || []).some(g => g.id === m.a.ID)) nichtErledigt(m, n, mitaNr);
     // Erfolglose Besuche: TM1–TM5 werden komplett neu ans Ende der Nutzeinheit geschrieben
@@ -548,7 +560,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
     if (g.art === 'alt' && nrLeer(g.nr)) f.push('Gerätenummer des alten Geräts fehlt.');
     if (g.art === 'alt' && s === 4 && typ === '500' && !+(g.bauart || 0)) f.push('Kältezähler: Kompakt oder Split angeben.');
-    if (g.art === 'alt' && s === 4 && typ === '200') { if (!+(g.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(g.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
+    if (g.art === 'alt' && s === 4 && typ === '200') { if (!+(g.hzww || 0) && !nurKmz(g.name)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(g.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     if (g.art === 'alt' && auftrag.ne.find(n => n.id === nr)?.geraete.some(x => x.TYP === typ && x.NR === g.nr)) f.push('Gerät ' + kurzNr(g.nr) + ' steht schon im Auftrag. Bitte dort bearbeiten.');
     // Testimport 25.12.2026: Bei STATUS 3 bleibt das alte Gerät in AbSys aktiv, die Einheit hätte dann beide
     if (s === 3) f.push('Ein vorhandenes Gerät muss beendet werden. Bitte Ausbau oder „Nicht mehr vorhanden“ wählen; zusätzliche Geräte als „Neues Gerät ohne Vorgänger“ aufnehmen.');
@@ -597,7 +609,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
     if (!rwm && !neu.ejahr) h.push('Eichjahr des neuen Geräts fehlt.');
     if (!hatFoto(neu.fotos)) f.push(wieder ? 'Foto vom wieder montierten Gerät fehlt.' : g.vorhanden ? 'Foto vom Rauchmelder mit Nummer fehlt.' : 'Foto vom neuen Gerät mit Nummer fehlt.');
     if (typ === '500' && !wieder && !+(neu.bauart || 0)) f.push('Kältezähler: Kompakt oder Split angeben.');
-    if (typ === '200' && !wieder) { if (!+(neu.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
+    if (typ === '200' && !wieder) { if (!+(neu.hzww || 0) && !nurKmz(neu.name)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     const plan = (auftrag.material || []).filter(m => m.ZE_KEY && m.TYP === typ);
     if (!wieder && plan.length && neu.key && !plan.some(m => m.ZE_KEY === neu.key)) { if (!(neu.abwGrund || '').trim()) f.push('Anderes Gerät als geplant: Bitte den Grund angeben.'); b.push({ art: 'geplant', text: 'Anderes Gerät als geplant: ' + neu.name + (neu.abwGrund ? ' (' + neu.abwGrund.trim() + ')' : '') }); }
     if (!nrLeer(neu.nr)) {
@@ -608,7 +620,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
       if (wieder && !mitA(altNr)) { if (neu.nr !== altNr) f.push('Bei „wieder montiert“ muss die Nummer gleich bleiben.'); b.push({ art: 'wieder', text: 'Altgerät ' + kurzNr(neu.nr) + ' wieder montiert' }); }
       else if (wieder && neu.nr !== ohneA(altNr)) f.push('Bei „wieder montiert“ muss die Nummer ' + kurzNr(ohneA(altNr)) + ' sein.');
       else if (neu.nr === (wieder ? null : ohneA(altNr))) f.push('Neues und altes Gerät haben dieselbe Nummer. Wurde das alte Gerät wieder montiert, bitte „Altgerät wieder montiert“ wählen.');
-      else for (const [ort, v] of vergeben(auftrag, erf, g)) if (v === typ + '-' + neu.nr) {
+      else for (const [ort, v] of vergeben(auftrag, erf, g)) if (v === nrArt(typ) + '-' + neu.nr) {
         if (ort === nr) f.push('Gerät ' + kurzNr(neu.nr) + ' ist in dieser Nutzeinheit schon vorhanden und darf nicht neu angelegt werden. ' + (wieder ? 'Bitte im Büro klären.' : 'Bitte beim vorhandenen Gerät „Altgerät wieder montiert“ wählen.'));
         else b.push({ art: 'doppelt', text: 'Gerät ' + kurzNr(neu.nr) + ' ist auch in NE ' + ort + ' vorhanden' });
         break;
@@ -659,14 +671,16 @@ export function pruefeAuftrag(auftrag, erf, nurNe, ohneGtw) {
 }
 // Auftrag auf bestimmte Nutzeinheiten beschränken (vom Büro zurückgegebener Teil-Rücklauf)
 export function nurNutzeinheiten(xml, ids) { const w = xmlLesen(xml); w.c = w.c.filter(x => typeof x !== 'object' || x.t !== 'AA_NE' || ids.includes(x.a.ID)); return xmlSchreiben(w); }
+// Kältezähler stehen in AbSys unter 200, in der App unter 500: dieselbe Nummer gilt als vergeben
+const nrArt = t => String(t) === '500' ? '200' : String(t);
 function vergeben(auftrag, erf, ausser) {
   const r = [];
-  for (const n of auftrag.ne) for (const x of n.geraete) if (x.id !== ausser.id) r.push([n.id, x.TYP + '-' + x.NR]);
+  for (const n of auftrag.ne) for (const x of n.geraete) if (x.id !== ausser.id) r.push([n.id, nrArt(x.TYP) + '-' + x.NR]);
   for (const [nr, n] of Object.entries(erf.ne || {})) for (const x of n.geraete || []) {
     if (x === ausser || (x.uid && x.uid === ausser.uid)) continue;
     const t = x.typ || auftrag.ne.find(q => q.id === nr)?.geraete.find(q => q.id === x.id)?.TYP;
-    if (x.art !== 'bestand') r.push([nr, t + '-' + x.nr]);
-    if (tauscht(x.status) && x.zt) r.push([nr, t + '-' + x.zt.nr]);
+    if (x.art !== 'bestand') r.push([nr, nrArt(t) + '-' + x.nr]);
+    if (tauscht(x.status) && x.zt) r.push([nr, nrArt(t) + '-' + x.zt.nr]);
   }
   return r;
 }
@@ -699,7 +713,7 @@ export function naechsterSchritt(auftrag, erf, nr, g) {
     if (z.typErkannt) return S('typ', pf, 'Gerätetyp bestätigen');
     if (neu && !z.name && !z.artNr) return S('katalog', pf, 'Gerätetyp wählen');
     if (z.vorhanden && z.eigen !== '1' && z.eigen !== '0') return S('feld', 'eigen', 'Wem gehört es?');
-    if (neu && typ === '200' && !+(z.hzww || 0)) return S('feld', p + 'hzww', 'Heizung oder Warmwasser');
+    if (neu && typ === '200' && !+(z.hzww || 0) && !nurKmz(z.name)) return S('feld', p + 'hzww', 'Heizung oder Warmwasser');
     if (neu && (typ === '200' || typ === '500') && !+(z.bauart || 0)) return S('feld', p + 'bauart', 'Kompakt oder Split');
     if (neu && fehler.some(x => /^Anderes Gerät als geplant/.test(x))) return S('feld', p + 'abwGrund', 'Abweichung begründen');
     if (raumOffen(z)) return raum(z, p);

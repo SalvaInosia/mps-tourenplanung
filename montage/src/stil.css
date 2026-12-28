@@ -81,3 +81,5 @@ header:has(.zur){gap:4px}header:has(.zur) .rund:not(.halb){padding:0 8px}header 
 .zei.kz{background:var(--kz2);color:var(--kz)}.arten{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
 .logo{width:38px;height:38px;flex:none}
 .dreht svg{animation:dreh 1s linear infinite}@keyframes dreh{to{transform:rotate(1turn)}}@media(max-width:600px){header:has([data-t=abmelden]) .logo{display:none}}@media(prefers-reduced-motion:reduce){.dreht svg{animation:none}}
+.ums{display:flex;gap:4px;width:calc(100% - 24px);max-width:340px;margin:10px auto 0;padding:4px;background:var(--feld);border:1px solid var(--rand);border-radius:11px}.ums a{flex:1;min-height:42px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:8px;color:inherit;font-weight:600;text-decoration:none}.ums .an{background:var(--acc);color:var(--auf)}.ums b{min-width:22px;padding:2px 6px;border-radius:11px;background:#c62f2f;color:#fff;font-size:13px;line-height:18px;text-align:center}
+.ums+.tabs{margin-top:10px}

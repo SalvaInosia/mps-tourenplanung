@@ -90,6 +90,8 @@ export const ohneAngelegt = (rueck, ne, nr, da) => rpc('montage_ohne_angelegt', 
 
 // ───────── Büro ─────────
 const SPALTEN = 'id,auftrag_id,auftrag_nr,datei,monteur_nr,teil,status,ohne_xml,pruefung,notiz,fehler,erstellt_am,entschieden_am,geschrieben_am,eingelesen_am,verschoben_am';
+// Zahl am Umschalter der Montage-App
+export async function wartend() { const { count, error } = await mitZeit(sb.from('montage_rueck').select('id', { count: 'exact', head: true }).eq('status', 'pruefung')); if (error) throw new Error(error.message); return count; }
 export async function rueckListe() {
   const { data, error } = await mitZeit(sb.from('montage_rueck').select(SPALTEN).order('id', { ascending: false }).limit(300)); if (error) throw new Error(error.message);
   // Wartende dürfen nie aus der Liste fallen, auch wenn sie alt sind

@@ -9,8 +9,8 @@ import { funkNr } from './funk.js';
 import { baueAblesung } from './ablseite.js';
 import { baueHeizraum } from './heizraum.js';
 import * as G from './gruppen.js';
-import { logo, zeichen, farbKnopf, starteFarbe } from './zeichen.js';
-import { baueOhne, fehlt as ohneFehlt } from './ohne.js';
+import { logo, zeichen, farbKnopf, starteFarbe, umschalter } from './zeichen.js';
+import { baueOhne, trageEin, fehlt as ohneFehlt } from './ohne.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
@@ -155,6 +155,7 @@ const lagenListe = () => `<datalist id="lagen">${(Z.stamm?.lage || []).map(([c, 
 // ───────────────────────── Seite: Auftragsliste ─────────────────────────
 function terminText(d) { const k = d.kopf; for (const i of [3, 2, 1]) if (k['T' + i + '_DATE']) return k['T' + i + '_DATE'] + (k['T' + i + '_TIME'] ? ', ' + k['T' + i + '_TIME'] : ''); return ''; }
 const terminSort = d => { const t = terminText(d); return t ? K.datumIso(t.slice(0, 10)) + t.slice(10) : '9999'; };
+const istBuero = () => ['verwalter', 'buero'].includes(Z.ich?.rolle);
 function seiteListe() {
   const q = Z.suche.toLowerCase();
   const alle = Z.auftraege.map(a => ({ a, d: lese(a) })).filter(({ a, d }) => !q || (a.datei + ' ' + d.anlage.AL_STREET + ' ' + d.anlage.AL_ORT + ' ' + d.kopf.DESC + ' ' + d.ne.map(n => n.NU_NAME + ' ' + n.geraete.map(g => K.kurzNr(g.NR)).join(' ')).join(' ')).toLowerCase().includes(q));
@@ -163,7 +164,7 @@ function seiteListe() {
     return `<button class="karte" data-t="auftrag" data-id="${esc(a.id)}"><div class="z1"><b>${esc(d.anlage.AL_STREET || d.kopf.DESC || d.kopf.NR)}</b>${a.rueck ? marke(a.rueck.status === 'gesendet' ? (a.rueck.server === 'pruefung' ? 'Im Büro' : a.rueck.server === 'geschrieben' ? 'In AbSys' : 'Gesendet') : a.rueck.status === 'datei' ? 'Als Datei gespeichert' : 'Wartet auf Versand', a.rueck.status === 'wartet' ? 'warn' : 'gut') : a.vomBuero ? marke('Vom Büro zurück', 'warn') : angefangen(a) ? marke('In Arbeit', 'blau') : ''}</div>
       <p>${esc([d.anlage.AL_PLZ, d.anlage.AL_ORT].filter(Boolean).join(' '))}</p><p class="mut">${esc(d.typ.name)} · ${esc(d.kopf.NR)}${a.rest ? ' · Rest' : ''}</p>
       <div class="z2"><span>${terminText(d) ? esc(terminText(d)) : 'Ohne Termin'}</span><span>${fertig} von ${ne.length} NE</span></div><div class="bal"><i style="width:${ne.length ? Math.round(fertig / ne.length * 100) : 0}%"></i></div></button>`; };
-  return `<header>${logo}<div class="kt"><h1>Messpilot</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund halb${Z.laedt ? ' dreht' : ''}" data-t="holen" ${Z.laedt ? 'disabled' : ''} aria-label="${Z.laedt ? 'Lädt' : 'Aktualisieren'}" title="Aktualisieren"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg></button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>
+  return `<header>${logo}<div class="kt"><h1>Messpilot</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund halb${Z.laedt ? ' dreht' : ''}" data-t="holen" ${Z.laedt ? 'disabled' : ''} aria-label="${Z.laedt ? 'Lädt' : 'Aktualisieren'}" title="Aktualisieren"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg></button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>${istBuero() ? umschalter('montage', Z.wartend) : ''}
   <main>${!Z.stamm || Z.stamm.beispiel ? `<div class="tipp warn"><b>Gerätekatalog fehlt.</b> Ohne Stammdaten gibt es keine Räume, Codes und Gerätetypen. <button class="link" data-t="einst">Jetzt laden</button></div>` : ''}${!Z.einst.monteurNr ? `<div class="tipp warn"><b>Monteur-Nummer fehlt.</b> Sie wird für den Rücklauf an AbSys gebraucht. <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${Z.auftraege.length > 3 ? `<input class="suche" data-suche placeholder="Adresse, Auftrag, Name oder Gerätenummer" value="${esc(Z.suche)}">` : ''}
   <div id="treffer">${aktiv.map(karte).join('') || (q ? '<p class="leer">Nichts gefunden.</p>' : `<div class="leer"><p>Keine offenen Aufträge auf diesem Gerät.</p><button class="b" data-t="demo">Beispielauftrag ausprobieren</button></div>`)}${weg.length ? `<h2>Abgeschlossen</h2>${weg.map(karte).join('')}` : ''}</div>
@@ -193,7 +194,7 @@ function seiteAuftrag() {
 // Gemerkt je Liegenschaft, gemeinsam für alle Monteure und das Büro; ohne Netz auf dem Gerät, der Abgleich folgt später
 const anlageNr = a => lese(a).anlage.AL_ANLAGE_NR || lese(a).kopf.ANLAGE_NR || a.id;
 const artMerk = a => Z.artikel[anlageNr(a)] || {};
-const artikel = (a, typ, w) => K.artikelListe(lese(a), Z.stamm?.geraete, artMerk(a), typ, w);
+const katalog = () => K.auswahlKatalog(Z.stamm?.geraete), artikel = (a, typ, w) => K.artikelListe(lese(a), katalog(), artMerk(a), typ, w);
 // Jede Änderung gilt sofort auf dem Gerät und geht als Schritt { a, t, w, k, was, g, bez } an die Datenbank
 function artAnwenden(o) {
   const t = (Z.artikel[o.a] ||= {})[o.t] ||= {}, f = t[o.w] ||= { l: [], fest: '' };
@@ -297,14 +298,14 @@ const origin = () => { const h = hier(); return h.id ? neListe(auftrag()).find(n
 const istRwm = (g, o) => g.art === 'rwm' || (o?.TYP || g.typ) === '1500';
 const abweichend = (z, typ) => { const pl = lese(auftrag()).material.filter(m => m.ZE_KEY && m.TYP === typ); return pl.length > 0 && !!z.key && !pl.some(m => m.ZE_KEY === z.key); };
 // Schnellerfassung: die übrigen Artikel dieser Liegenschaft direkt unter dem Gerätetyp
-const artSchnell = (z, typ, pfad, w) => { const l = K.istFreieArt(typ) ? artikel(auftrag(), typ, w).filter(x => x.g.key !== z.key).slice(0, 4) : []; return l.length ? `<div class="schnell"><small>${z.key ? 'Anderer Artikel dieser Liegenschaft' : 'Artikel dieser Liegenschaft, antippen'}</small>${l.map(x => `<button data-t="artWahl" data-p="${pfad}" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">${esc(x.g.n)}</button>`).join('')}</div>` : ''; };
+const artSchnell = (z, typ, pfad, w) => { const l = K.istFreieArt(typ) ? artikel(auftrag(), typ, w).filter(x => x.g.key !== z.key && !(x.g.als && origin())).slice(0, 4) : []; return l.length ? `<div class="schnell"><small>${z.key ? 'Anderer Artikel dieser Liegenschaft' : 'Artikel dieser Liegenschaft, antippen'}</small>${l.map(x => `<button data-t="artWahl" data-p="${pfad}" data-typ="${typ}" data-w="${w}" data-key="${esc(x.g.key)}">${esc(x.g.n)}</button>`).join('')}</div>` : ''; };
 // frei: Geräteart ist änderbar, die Liste zeigt trotzdem zuerst nur die eingestellte Art
 const artListe = typ => auswahl('typ', 'Geräteart', typ, Object.values(K.GERAETE).filter(x => x.typ !== '1500').map(x => [x.typ, x.name]), { leer: false });
 const typFeld = (z, typ, pfad, frei, w = 'ein') => `${frei ? artListe(typ) : ''}<div class="f"><span>Gerätetyp</span><button class="waehle" data-t="katalog" data-p="${pfad}" data-typ="${typ}" data-w="${w}" ${frei ? 'data-frei="1"' : ''}>${z.name ? `<b>${esc(z.name)}</b><small>${esc(z.herst)}</small>` : z.auswahl ? '<b>Mehrere Typen möglich</b><small>Bitte den richtigen wählen</small>' : 'Gerätetyp wählen'}</button></div>${z.typErkannt ? `<div class="tipp erk"><span><b>Automatisch erkannt.</b> Stimmt der Gerätetyp?</span><button class="b sm" data-t="typOk" data-p="${pfad}">Stimmt</button></div>` : ''}${artSchnell(z, typ, pfad, w)}`;
 function wiederTeil(z) {
   return `<p class="mut">Nummer ${esc(K.kurzNr(z.nr))} und Gerätetyp bleiben gleich. Das Büro prüft jede Wiedermontage vor der Übergabe an AbSys.</p><div class="paar">${feld('zt.einbau', 'Montiert am', K.datumIso(z.einbau), { typ: 'date' })}${feld('zt.stand', 'Stand bei Montage', z.stand, { modus: 'decimal' })}</div>${raumFeld('zt.raum', z)}${raumGrund('zt.raum', z)}${fotoFeld(z.fotos, 'zt.fotos', 'Foto nach der Montage', 2)}`;
 }
-const wmzWahl = (z, typ, p = '') => `${typ === '200' ? wahl(p + 'hzww', 'Misst', z.hzww, [[1, 'Heizung'], [2, 'Warmwasser'], [3, 'Beides']]) : ''}${typ === '200' || typ === '500' ? wahl(p + 'bauart', 'Bauart', z.bauart, [[1, 'Kompakt'], [2, 'Split']]) : ''}`;
+const wmzWahl = (z, typ, p = '') => `${typ === '200' && !K.nurKmz(z.name) ? wahl(p + 'hzww', 'Misst', z.hzww, [[1, 'Heizung'], [2, 'Warmwasser'], [3, 'Beides']]) : ''}${typ === '200' || typ === '500' ? wahl(p + 'bauart', 'Bauart', z.bauart, [[1, 'Kompakt'], [2, 'Split']]) : ''}`;
 function neuTeil(z, typ, pfad, rwm) {
   const p = pfad ? pfad + '.' : '';
   return `<div class="nummer">${feld(p + 'nr', 'Gerätenummer', K.kurzNr(z.nr), { modus: 'numeric', max: rwm ? 12 : 9 })}<button class="b" data-t="scan" data-p="${pfad}">Scannen</button></div>
@@ -433,6 +434,7 @@ const pruefHtml = p => (p.buero.length ? `<div class="tipp"><b>Geht zur Freigabe
 const w0 = (a, n) => neWert(a, n).stat;
 const hzrPruefe = (a, ids, teil) => { if (!G.dabei(lese(a), a.erf, ids, teil)) return { fehler: [], buero: [] }; const r = G.abschluss(lese(a), a.erf, HZR.vor(a)); return { fehler: r.fehler, buero: r.buero.map(x => ({ ne: '', ...x })) }; };
 function abschlussLage(a) {
+  if (!a.rueck) trageEin(a.erf, Z.stamm?.geraete);
   const d = lese(a), f = a.konflikt ? ['Auf einem anderen Handy wurde weitergearbeitet. Bitte zuerst im Auftrag wählen, welcher Stand gilt.'] : [], h = [], ne = neListe(a);
   for (const n of ne) {
     const e = a.erf.ne[n.id], w = neWert(a, n);
@@ -479,7 +481,7 @@ function funkEigene() {
 }
 const FUNK = baueFunk({ Z, esc, melde, gehe, kopf, male: () => male(), hier, eigene: funkEigene });
 const HZR = baueHeizraum({ Z, esc, melde, gehe, kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), frage: (...x) => frage(...x), feld, auswahl, wahl, fotoFeld, marke, raumName, neWert, neListe, anlageNr, nachtermin: (a, nr, memo) => { const e = erfNe(a, nr); Object.assign(e, { datum: K.datumZeit(new Date()), stat: 2, code: e.code ?? '', memo: e.memo || memo }); } });
-const OHNE = baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, merke, neuMalen: () => neuMalen(), zurueck: () => zurueck(), frage: (...x) => frage(...x), loescheFoto: f => DB.loescheFoto(f), feld, wahl, fotoFeld, raumFeld, raumName, marke, neWert, neListe, uid: () => uid(), zeit: () => K.datumZeit(new Date()) });
+const OHNE = baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, merke, neuMalen: () => neuMalen(), zurueck: () => zurueck(), frage: (...x) => frage(...x), loescheFoto: f => DB.loescheFoto(f), feld, wahl, fotoFeld, raumFeld, raumName, marke, neWert, neListe, uid: () => uid(), zeit: () => K.datumZeit(new Date()), katalog: () => Z.stamm?.geraete });
 const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, lese, neListe, neWert, raumName, bund: FUNK.bund, oeffne: (a, ne, id, uid) => {
   // Zuerst die Nutzeinheit auf den Weg legen, dann das Gerät: „Zurück“ führt so in die Einheit
   hier().y = scrollY; gehe({ s: 'ne', a, ne }); if (auftrag().rueck) return;
@@ -504,8 +506,8 @@ function setz(o, p, v) { const t = p.split('.'), l = t.pop(); let x = o; for (co
 
 function neuesZt(o, rwm) { const b = { nr: '', einbau: jetztDatum(), raum: o.RAUM || '', zi: o.ZI || '', fotos: [], barcode: '' }; return rwm ? { ...b, name: o.DESC || '', artNr: o.ART_NR || '', lz: '10', bis: String(new Date().getFullYear() + 10), key: '' } : { ...b, stand: '0.000', ejahr: String(new Date().getFullYear()), ...geraetAls(o) }; }
 // Vorausgewählter Artikel der Liegenschaft: fest eingestellt, aus dem Auftrag oder zuletzt verbaut
-function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x => x.std)?.g; return { ...(g ? { key: g.key, name: g.n, herst: g.h } : { key: '', name: '', herst: '' }), ...(w === 'ein' ? { abwGrund: artGrund(o.TYP, w, g?.key) } : {}) }; }
-const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => Z.stamm?.geraete.find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
+function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x => x.std && !(o.id && x.g.als))?.g; return { ...(g ? { key: g.key, name: g.n, herst: g.h } : { key: '', name: '', herst: '' }), ...(w === 'ein' ? { abwGrund: artGrund(o.TYP, w, g?.key) } : {}) }; }
+const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => katalog().find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
 
 // Split-Zähler am Namen erkennen; der Monteur kann es ändern
 function splitVor(z, typ) { if (!z || typ !== '200' && typ !== '500') return; if (G.istSplit(z.name)) { if (!+(z.bauart || 0)) { z.bauart = '2'; z.splitAuto = true; } } else if (z.splitAuto) { z.bauart = ''; delete z.splitAuto; } }
@@ -646,8 +648,8 @@ let kat = null;
 function katBlatt() { blatt(`<div class="bk"><h2>${esc(artName(kat.typ))}</h2><button class="link" data-t="blattZu">Schließen</button></div><input class="suche" data-katsuche placeholder="${kat.typ === '1500' ? 'z. B. Sontex oder Fremd' : kat.typ === '3000' ? 'z. B. Qundis' : kat.typ === '100' ? 'z. B. Qundis' : 'z. B. Qundis 80'}" autocomplete="off"><div id="katl"></div>`); katalogListe(); $('[data-katsuche]').focus(); }
 function katalogListe(q = '') {
   // Nur die eingestellte Geräteart. Andere Arten erst auf ausdrücklichen Wunsch (kat.alle)
-  const frei = kat.frei, alle = K.sucheGeraete(Z.stamm?.geraete || [], q, t => t === kat.typ || frei && kat.alle && K.istFreieArt(t)), hier = alle.filter(g => g.typ === kat.typ), weg = new Set();
-  const zeile = g => `<button class="kz" data-t="katWahl" data-key="${esc(g.key)}"><b>${esc(g.n)}</b><small>${esc([g.typ !== kat.typ && K.GERAETE[K.stypVon(g.typ)]?.name, g.h, g.funk && 'Funk'].filter(Boolean).join(' · '))}</small></button>`;
+  const frei = kat.frei, alle = K.sucheGeraete(K.imAngebot(katalog(), frei || kat.anlage || !origin()), q, t => t === kat.typ || frei && kat.alle && K.istFreieArt(t)), hier = alle.filter(g => g.typ === kat.typ), weg = new Set();
+  const zeile = g => `<button class="kz" data-t="katWahl" data-typ="${g.typ}" data-key="${esc(g.key)}"><b>${esc(g.n)}</b><small>${esc([g.typ !== kat.typ && K.GERAETE[K.stypVon(g.typ)]?.name, g.h, g.funk && 'Funk'].filter(Boolean).join(' · '))}</small></button>`;
   const gr = (t, l) => { l = l.filter(g => g && !weg.has(g.key)); l.forEach(g => weg.add(g.key)); return l.length ? `<h3>${esc(t)}</h3>${l.map(zeile).join('')}` : ''; }, da = k => alle.find(g => g.key === k), art = t => K.GERAETE[K.stypVon(t)]?.name || 'Alle';
   const plan = kat.anlage || kat.w !== 'ein' ? [] : alle.filter(g => lese(auftrag()).material.some(m => m.ZE_KEY === g.key)), lieg = K.istFreieArt(kat.typ) ? artikel(auftrag(), kat.typ, kat.w).map(x => da(x.g.key)) : [];
   $('#katl').innerHTML = gr('Passt zum Barcode', kat.vor.map(da)) + gr('Im Auftrag geplant', plan.filter(g => q.trim() || g.typ === kat.typ)) + gr('Artikel dieser Liegenschaft', lieg) + gr('Zuletzt verwendet', Z.zuletzt.map(da).filter(g => g && (q.trim() || g.typ === kat.typ)).slice(0, 5)) + gr(art(kat.typ), hier) + gr('Im Auftrag geplant, andere Geräteart', plan)
@@ -688,6 +690,7 @@ async function holen(leise) {
     if (Z.ich.rolle === 'monteur' && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     else if (!Z.einst.monteurNr && Z.ich.absys_nr) { Z.einst.monteurNr = String(Z.ich.absys_nr); await DB.setzeWert('einst', Z.einst); }
     const st = await S.stammdaten(); if (st?.geraete?.length) { Z.stamm = st; await DB.setzeWert('stamm', st); }
+    if (istBuero()) Z.wartend = await S.wartend().catch(() => null);
     // Ohne Bibliothek geht alles andere trotzdem
     await S.heizkoerper().then(async x => { if (x?.mass) { Z.hkBib = x; await DB.setzeWert('hkBib', x); } }).catch(() => {});
     await sendeWartende();
@@ -727,7 +730,7 @@ async function schliesseAb() {
   const da = []; for (const f of rueck.fotos) if (await DB.foto(f)) da.push(f); rueck.fotos = da;
   // Heizraumfotos, die nicht in der AbSys-Datei stehen, bleiben wie Unterschriften nur in unserem System
   if (mitHzr) for (const x of [...(erfTeil.hzr.fotos || []), ...(erfTeil.hzr.tuer || [])]) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Heizraum', d: x.d, f: x.f });
-  for (const n of Object.values(erfTeil.ne)) for (const x of (n.ohne || []).flatMap(o => o.fotos)) if (x?.f && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Messstelle ohne Zähler', d: x.d, f: x.f });
+  for (const n of Object.values(erfTeil.ne)) for (const x of (n.ohne || []).flatMap(o => o.fotos)) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Messstelle ohne Zähler', d: x.d, f: x.f });
   if (teil) {
     const rest = K.restAuftrag(a.xml, a.erf); rueck.rest = rest.xml;
     const erf = K.leer(); erf.gtw = a.erf.gtw || []; if (mitHzr) erf.hzr = { weg: true }; else if (a.erf.hzr) erf.hzr = a.erf.hzr; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
@@ -874,7 +877,7 @@ const TUN = {
   artWahl: t => { kat = { typ: t.dataset.typ, p: t.dataset.p, w: t.dataset.w, vor: [] }; TUN.katWahl(t); },
   katWahl: t => {
     if (kat.anlage) { const a = auftrag(), k = t.dataset.key; artAendern(a, kat.typ, kat.w, k, kat.typ === '100' || !artikel(a, kat.typ, kat.w).some(x => x.std) ? 'fest' : 'dazu'); blattZu(); return neuMalen(); }
-    const g = ger(), k = Z.stamm.geraete.find(x => x.key === t.dataset.key), z = kat.p ? hol(g, kat.p) : g; if (kat.frei && k.typ !== g.typ) stelleArt(g, k.typ); Object.assign(z, { key: k.typ === '1500' ? '' : k.key, name: k.n.trim(), herst: k.h, typErkannt: false, auswahl: null }); if (kat.w === 'ein' && K.istFreieArt(k.typ)) z.abwGrund = artGrund(k.typ, 'ein', k.key); if (k.typ === '1500' || k.typ === '3000') { z.artNr = k.art; if (k.typ === '3000') z.portal = K.portalVon(k.h + ' ' + k.n) || z.portal; else if (z.vorhanden && /fremd/i.test(k.h + k.n)) z.eigen = '0'; if (k.typ === '1500') { Z.zuletzt = [k.key, ...Z.zuletzt.filter(x => x !== k.key)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } } const pr = z.barcode && K.barcode(z.barcode)?.a.PRODUCT; if (pr) { Z.produkt[pr + '|' + k.typ] = k.key; DB.setzeWert('produkt', Z.produkt); } geaendert(g); blattZu(); neuMalen(); },
+    const g = ger(), k = katalog().find(x => x.key === t.dataset.key && x.typ === t.dataset.typ), z = kat.p ? hol(g, kat.p) : g; if (kat.frei && k.typ !== g.typ) stelleArt(g, k.typ); Object.assign(z, { key: k.typ === '1500' ? '' : k.key, name: k.n.trim(), herst: k.h, typErkannt: false, auswahl: null }); if (kat.w === 'ein' && K.istFreieArt(k.typ)) z.abwGrund = artGrund(k.typ, 'ein', k.key); if (k.typ === '1500' || k.typ === '3000') { z.artNr = k.art; if (k.typ === '3000') z.portal = K.portalVon(k.h + ' ' + k.n) || z.portal; else if (z.vorhanden && /fremd/i.test(k.h + k.n)) z.eigen = '0'; if (k.typ === '1500') { Z.zuletzt = [k.key, ...Z.zuletzt.filter(x => x !== k.key)].slice(0, 20); DB.setzeWert('zuletzt', Z.zuletzt); } } const pr = z.barcode && K.barcode(z.barcode)?.a.PRODUCT; if (pr) { Z.produkt[pr + '|' + k.typ] = k.key; DB.setzeWert('produkt', Z.produkt); } geaendert(g); blattZu(); neuMalen(); },
   typOk: t => { const g = ger(), z = t.dataset.p ? hol(g, t.dataset.p) : g; z.typErkannt = false; geaendert(g); neuMalen(); },
   scan: async t => {
     const pfad = t.dataset.p, g = ger(), z = pfad ? hol(g, pfad) : g, o = origin(), rwm = istRwm(g, o);
@@ -935,10 +938,10 @@ export function scanErgebnis(g, z, roh, rwm) {
   z.nr = K.geraeteNr(b.nr, rwm); z.barcode = roh; if (b.jahr) z.ejahr = b.jahr; if (b.bis && rwm) z.bis = b.bis;
   z.tippGrund = ''; z.auswahl = null;
   // Gerätetyp vorschlagen: eindeutig → bestätigen lassen, mehrere → aus wenigen wählen, geplantes Gerät hat Vorrang
-  let typ = origin()?.TYP || g.typ, k = rwm ? [] : K.erkenneTyp(roh, typ, Z.stamm?.geraete, Z.produkt);
+  let typ = origin()?.TYP || g.typ, k = rwm ? [] : K.erkenneTyp(roh, typ, katalog(), Z.produkt);
   // Zähler tragen einen Artikelcode: Gehört er zu einer anderen Geräteart, stellt sie sich um
   if (!k.length && z === g && (g.art === 'neu' || g.art === 'alt')) {
-    const andere = Object.values(K.GERAETE).filter(x => x.typ !== typ && K.istFreieArt(x.typ)).flatMap(x => K.barcode(roh).a.PRODUCT ? K.erkenneTyp(roh, x.typ, Z.stamm?.geraete, Z.produkt) : []);
+    const andere = Object.values(K.GERAETE).filter(x => x.typ !== typ && K.istFreieArt(x.typ)).flatMap(x => K.barcode(roh).a.PRODUCT ? K.erkenneTyp(roh, x.typ, katalog(), Z.produkt) : []);
     if (new Set(andere.map(x => x.typ)).size === 1) { typ = andere[0].typ; stelleArt(g, typ); k = andere; } else if (andere.length) k = andere;
   }
   const w = g.art === 'alt' && z === g ? 'aus' : 'ein', lieg = rwm || !K.istFreieArt(typ) ? [] : artikel(auftrag(), typ, w), st = lieg.find(x => x.std && k.includes(x.g)); if (st) k = [st.g];
