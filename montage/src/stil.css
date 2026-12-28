@@ -79,3 +79,5 @@ details.block>summary{padding-block:12px;font-size:17px}details.block:not([open]
 .gz:first-of-type{border-top:0}
 header:has(.zur){gap:4px}header:has(.zur) .rund:not(.halb){padding:0 8px}header .marke{margin-right:2px}.halb{width:40px}
 .zei.kz{background:var(--kz2);color:var(--kz)}.arten{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
+.logo{width:38px;height:38px;flex:none}
+.dreht svg{animation:dreh 1s linear infinite}@keyframes dreh{to{transform:rotate(1turn)}}@media(max-width:600px){header:has([data-t=abmelden]) .logo{display:none}}@media(prefers-reduced-motion:reduce){.dreht svg{animation:none}}
