@@ -111,6 +111,9 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 - Geräteliste je Nutzeinheit nach Geräteart: Heizkostenverteiler, Wärmezähler, Kältezähler, Warmwasser, Kaltwasser, Rauchmelder. „Fertig, nächstes Gerät“ folgt derselben Reihenfolge (`laufweg` in `src/kern.js`).
 - Hell, Dunkel oder Automatisch über das Kreis-Symbol oben rechts, je Gerät gemerkt. Farben stehen nur als Variablen am Anfang von `src/stil.css`, Symbole und Umschalter in `src/zeichen.js`.
 
+- **Virtuelle Zähler:** Zähler ohne Ablesung mit höchstens dreistelliger Nummer (`000000000`, `000000001`) und Schätzzähler (`S0003Z01`) bieten zusätzlich „Neues Gerät eingebaut, vorher keins da“. Kein Ausbaustand, kein Foto vom alten Gerät, keine Freigabe. Die üblichen Möglichkeiten bleiben, weil es echte Zähler mit kurzer Nummer gibt (`istVirtuell` in `src/kern.js`).
+- Ausbaugründe richten sich nach der Geräteart (`ausbauGruende`).
+
 ### Messstelle ohne Zähler
 
 - Für einzelne Stellen, an denen erfasst werden muss, aber kein Gerät eingebaut werden kann. Wohnungen ohne Zugang gehören in die Abrechnung, nicht hierher.

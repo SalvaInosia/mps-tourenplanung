@@ -84,6 +84,8 @@ const STYP_ZU_TYP = Object.fromEntries(Object.entries(GERAETE).map(([k, v]) => [
 export const STATUS = { 1: 'Ausgebaut und neues Gerät eingebaut', 2: 'Ausgebaut, kein neues Gerät', 3: 'Nur neues Gerät eingebaut (ohne Ausbau)', 4: 'Kein Tausch, nicht notwendig (nur erfasst)', 5: 'Kein Tausch, nicht möglich' };
 export const NE_STAT = { 0: 'Offen', 1: 'Abgeschlossen', 2: 'Nachtermin nötig', 3: 'Manuell abgeschlossen' };
 export const AUSBAU_GRD = ['Eichtausch', 'Heizkörpertausch', 'Heizkörpertausch mit Altgerät', 'Heizkörpertausch ohne Altgerät', 'Modernisierung', 'Umrüstung', 'Zähler defekt', 'Zähler defekt mit Gewährleistung', 'Zähler defekt ohne Gewährleistung', 'Zähler defekt Fremdverschulden', 'Tausch aus Kulanz'];
+// Nur Gründe, die zur Geräteart passen. Heizkörpertausch gibt es nur beim Heizkostenverteiler, Umrüstung nicht beim Wasserzähler.
+export const ausbauGruende = typ => String(typ) === '1500' ? AUSBAU_GRD_RWM : String(typ) === '100' ? AUSBAU_GRD : AUSBAU_GRD.filter(x => !/^Heizkörper/.test(x) && !(x === 'Umrüstung' && ['300', '400'].includes(String(typ))));
 export const AUSBAU_GRD_RWM = ['Austausch', 'Modernisierung', 'RWM defekt', 'RWM nicht vorhanden', 'Umrüstung'];
 // Aufgaben bei der Gerätekontrolle: Bit → Text (Auftrag: AUFGABEB, Antwort: ANTWORTB)
 export const ZKO_AUFGABEN = ['Prüfung Zähler/Netzwerk', 'Aufmaß', 'Zählertausch', 'Zählertausch mit Aufmaß', 'Prüfung Funkmodul', 'Austausch Funkmodul'];
@@ -158,6 +160,9 @@ export const mitA = nr => /^A\d/.test(String(nr || ''));
 export const ohneA = nr => mitA(nr) ? geraeteNr(String(nr).slice(1)) : nr;
 // AbSys vergibt für unbekannte Geräte Platzhalter wie „00000001#“
 export const istPlatzhalter = nr => /#/.test(nr || '');
+// Virtueller Zähler: im Büro angelegt, bevor ein echter hing (000000000, 000000001) oder Schätzzähler (S0003Z01).
+// Es gibt auch echte Zähler mit so kurzer Nummer: Die haben aber eine Ablesung, und die üblichen Möglichkeiten bleiben immer wählbar.
+export const istVirtuell = g => !!g && String(g.TYP) !== '1500' && (/^0*S\d{4}Z\d\d$/i.test(g.NR || '') || /^0*\d{1,3}$/.test(g.NR || '') && !String(g.ABL_STD || '').trim());
 export const kurzNr = nr => String(nr || '').replace(/^0+(?=.)/, '');
 const mehrzeilig = s => String(s ?? '').replace(/\r\n?/g, '\n');
 export const basisName = datei => String(datei).split(/[\\/]/).pop().replace(/\.xml$/i, '').replace(/_\d{4}(-\d\d){5}$/, '');
@@ -554,7 +559,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
   const std = (x, name) => { if (x && stand(x) === null) f.push(name + ' ist keine gültige Zahl.'); };
   const dat = (x, name) => { if (x && !istDatum(x)) f.push(name + ' ist kein gültiges Datum.'); };
   dat(g.ausbau, 'Ausbaudatum'); dat(g.stichDatum, 'Stichtag'); std(g.stichWert, 'Stichtagswert');
-  const neu = einbauNeu ? g : tauscht(s) ? g.zt || {} : null, wieder = !!g.wieder && s === 1, fort = !!g.fort && s === 2, platz = istPlatzhalter(original?.NR), leer = !!g.leer && s === 1 && platz;
+  const neu = einbauNeu ? g : tauscht(s) ? g.zt || {} : null, wieder = !!g.wieder && s === 1, fort = !!g.fort && s === 2, platz = istPlatzhalter(original?.NR), leer = !!g.leer && s === 1 && (platz || istVirtuell(original));
 
   if (!einbauNeu) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
@@ -747,7 +752,7 @@ export function naechsterSchritt(auftrag, erf, nr, g) {
 // Ausbaugrund vom vorigen Gerät: zuerst aus derselben Nutzeinheit, sonst von derselben Geräteart. Defekte gelten nur für ein Gerät.
 export function letzterGrund(auftrag, erf, nr, typ) {
   const l = Object.entries(erf.ne || {}).flatMap(([ne, n]) => (n.geraete || []).filter(g => g.ok && g.grund && !g.fort && !g.leer && !g.wieder && [1, 2].includes(+g.status)).map(g => ({ ne, grund: g.grund, d: datumIso((g.datum || '').slice(0, 10)) + (g.datum || '').slice(10), typ: String(auftrag.ne.find(q => q.id === ne)?.geraete.find(q => q.id === g.id)?.TYP || g.typ) })));
-  const passt = x => (x.typ === '1500') === (typ === '1500') && !/defekt/i.test(x.grund) && (x.typ === typ || !/Heizkörper/i.test(x.grund)) && (x.ne === nr || x.typ === typ);
+  const passt = x => (x.typ === '1500') === (typ === '1500') && !/defekt/i.test(x.grund) && ausbauGruende(typ).includes(x.grund) && (x.ne === nr || x.typ === typ);
   return l.filter(passt).sort((x, y) => (y.ne === nr) - (x.ne === nr) || (x.d < y.d ? 1 : x.d > y.d ? -1 : 0))[0]?.grund || '';
 }
 // Foto prüfen, ohne Dienst von außen: { dunkel, unscharf }. px = RGBA, b × h Bildpunkte.
