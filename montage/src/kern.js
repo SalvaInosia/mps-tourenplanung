@@ -77,7 +77,7 @@ export const TYPEN = {
   11: { kurz: 'RTN', name: 'Tausch Rauchmelder NE', rwm: true }, 12: { kurz: 'ZKO', name: 'Gerätekontrolle' },
 };
 export const GERAETE = {
-  HKV: { typ: '100', name: 'Heizkostenverteiler' }, WMZ: { typ: '200', name: 'Wärmezähler' }, KTZ: { typ: '210', name: 'Kältezähler' }, WWZ: { typ: '300', name: 'Warmwasserzähler' },
+  HKV: { typ: '100', name: 'Heizkostenverteiler' }, WMZ: { typ: '200', name: 'Wärmezähler' }, KTZ: { typ: '500', name: 'Kältezähler', kurz: 'KMZ' }, WWZ: { typ: '300', name: 'Warmwasserzähler' },
   KWZ: { typ: '400', name: 'Kaltwasserzähler' }, STR: { typ: '600', name: 'Stromzähler' }, ALG: { typ: '1000', name: 'Allgemeinzähler' }, RWM: { typ: '1500', name: 'Rauchmelder' },
 };
 const STYP_ZU_TYP = Object.fromEntries(Object.entries(GERAETE).map(([k, v]) => [v.typ, k]));
@@ -259,7 +259,7 @@ export function artikelListe(auftrag, katalog, merk, typ, w) {
 // Suche im Gerätekatalog über Geräteart, Kürzel, Hersteller, Bezeichnung und Artikelnummer, z. B. „warm 80“
 export function sucheGeraete(katalog, q, typen) {
   const w = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
-  return katalog.filter(g => { if (typen && !typen(g.typ)) return false; const t = [GERAETE[STYP_ZU_TYP[g.typ]]?.name, STYP_ZU_TYP[g.typ], g.st, g.h, g.n, g.art].join(' ').toLowerCase(); return w.every(x => t.includes(x)); });
+  return katalog.filter(g => { if (typen && !typen(g.typ)) return false; const t = [GERAETE[STYP_ZU_TYP[g.typ]]?.name, STYP_ZU_TYP[g.typ], kurzArt(g.typ), g.st, g.h, g.n, g.art].join(' ').toLowerCase(); return w.every(x => t.includes(x)); });
 }
 // Raumsuche: Kürzel genau, dann Wortanfang, dann Teilwort
 export function sucheRaum(raeume, q) {
@@ -290,7 +290,7 @@ const fotoEl = (g, zwei = 'wennDa') => {
   return r;
 };
 const liste = (o, ...namen) => namen.map(n => { const [t, k] = n.split(':'); return el(t, o[k ?? t] ?? ''); });
-const wmzEl = g => [...(g.typ === '200' ? [el('WMZ_HZWW', g.hzww || '0')] : []), ...(g.typ === '200' || g.typ === '210' ? [el('BAUART', g.bauart || '0')] : [])];
+const wmzEl = g => [...(g.typ === '200' ? [el('WMZ_HZWW', g.hzww || '0')] : []), ...(g.typ === '200' || g.typ === '500' ? [el('BAUART', g.bauart || '0')] : [])];
 
 const HKM = ['HKM_GRP:grp', 'HKM_ART:art', 'HKM_LANG:lang', 'HKM_HOCH:hoch', 'HKM_TIEF:tief', 'HKM_FDG:g', 'HKM_FDH:h', 'HKM_FDI:i', 'HKM_FDJ:j', 'HKM_FDL:l', 'HKM_FM:fm', 'HKM_BEM:bem', 'HKM_AHKV:ahkv', 'HKM_IMG1:img1', 'HKM_IMG2:img2', 'HKM_IMG3:img3', 'HKM_IMG4:img4', 'HKM_CMID:cmid', 'HKM_PRF:prf', 'HKM_IM_REF_NE:refNe', 'HKM_IM_REF_ME:refMe', 'HKM_MODELL:modell'];
 export const HKM_FELDER = HKM.map(x => x.split(':'));
@@ -439,7 +439,7 @@ export function fotosImXml(xml) {
 // buero:    wird dem Monteur gezeigt UND hält den Rückläufer bis zur Freigabe im Büro an ([{ art, text }])
 const hatFoto = l => (l || []).some(x => x?.f);
 const nrLeer = n => !n || /^0+$/.test(n);
-export const hatStichtag = typ => ['100', '200', '210'].includes(String(typ));
+export const hatStichtag = typ => ['100', '200', '500'].includes(String(typ));
 export function pruefeAufmass(hk) {
   const f = [], h = hk || {}; if (!h.grp) return ['Aufmaß: Heizkörpergruppe fehlt.'];
   const glieder = h.grp === '5', L = hkFeld(h.grp, h.art), n = k => L[k].replace(/ mm$/, ''), text = k => (HK_TEXT[h.grp] || '').split(' ').includes(k);
@@ -547,6 +547,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
   if (!einbauNeu) {
     if (!(s >= 1 && s <= 5)) f.push('Bitte wählen, was mit dem Gerät gemacht wurde.');
     if (g.art === 'alt' && nrLeer(g.nr)) f.push('Gerätenummer des alten Geräts fehlt.');
+    if (g.art === 'alt' && s === 4 && typ === '500' && !+(g.bauart || 0)) f.push('Kältezähler: Kompakt oder Split angeben.');
     if (g.art === 'alt' && s === 4 && typ === '200') { if (!+(g.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(g.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     if (g.art === 'alt' && auftrag.ne.find(n => n.id === nr)?.geraete.some(x => x.TYP === typ && x.NR === g.nr)) f.push('Gerät ' + kurzNr(g.nr) + ' steht schon im Auftrag. Bitte dort bearbeiten.');
     // Testimport 25.12.2026: Bei STATUS 3 bleibt das alte Gerät in AbSys aktiv, die Einheit hätte dann beide
@@ -570,7 +571,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
         // Heizkostenverteiler beginnen nach dem Stichtag wieder bei null: bei 461 echten Ausbauten lag der Stand 207-mal unter der letzten Ablesung
         if (typ !== '100' && original?.ABL_STD && g.stand && stand(g.stand) && +stand(g.stand) < +original.ABL_STD) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist kleiner als die letzte Ablesung (' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' });
         // Zähler: sprunghafter Anstieg gegenüber dem letzten Jahresverbrauch (bei 125 echten Ausbauten 6 Treffer)
-        if (['200', '300', '400'].includes(typ) && original?.ABL_STD && g.stand && stand(g.stand)) { const seit = +stand(g.stand) - +original.ABL_STD, jahr = original.ABL_V_STD ? +original.ABL_STD - +original.ABL_V_STD : 0; if (seit > Math.max(50, 5 * jahr)) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist auffällig hoch (letzte Ablesung ' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' }); }
+        if (['200', '300', '400', '500'].includes(typ) && original?.ABL_STD && g.stand && stand(g.stand)) { const seit = +stand(g.stand) - +original.ABL_STD, jahr = original.ABL_V_STD ? +original.ABL_STD - +original.ABL_V_STD : 0; if (seit > Math.max(50, 5 * jahr)) b.push({ art: 'stand', text: 'Ausbaustand ' + g.stand + ' ist auffällig hoch (letzte Ablesung ' + original.ABL_STD + ' am ' + original.ABL_DATE + ')' }); }
         if (hatStichtag(typ) && !g.stichNein) { if (!g.stichWert) f.push('Stichtagswert fehlt. Ist er nicht ablesbar, bitte ankreuzen.'); else if (!g.stichDatum) f.push('Stichtag fehlt.'); }
       }
     }
@@ -595,6 +596,7 @@ export function pruefeGeraet(auftrag, erf, nr, g) {
     if (!rwm) std(neu.stand, 'Einbaustand');
     if (!rwm && !neu.ejahr) h.push('Eichjahr des neuen Geräts fehlt.');
     if (!hatFoto(neu.fotos)) f.push(wieder ? 'Foto vom wieder montierten Gerät fehlt.' : g.vorhanden ? 'Foto vom Rauchmelder mit Nummer fehlt.' : 'Foto vom neuen Gerät mit Nummer fehlt.');
+    if (typ === '500' && !wieder && !+(neu.bauart || 0)) f.push('Kältezähler: Kompakt oder Split angeben.');
     if (typ === '200' && !wieder) { if (!+(neu.hzww || 0)) f.push('Wärmezähler: Heizung oder Warmwasser angeben.'); if (!+(neu.bauart || 0)) f.push('Wärmezähler: Kompakt oder Split angeben.'); }
     const plan = (auftrag.material || []).filter(m => m.ZE_KEY && m.TYP === typ);
     if (!wieder && plan.length && neu.key && !plan.some(m => m.ZE_KEY === neu.key)) { if (!(neu.abwGrund || '').trim()) f.push('Anderes Gerät als geplant: Bitte den Grund angeben.'); b.push({ art: 'geplant', text: 'Anderes Gerät als geplant: ' + neu.name + (neu.abwGrund ? ' (' + neu.abwGrund.trim() + ')' : '') }); }
@@ -671,10 +673,12 @@ function vergeben(auftrag, erf, ausser) {
 
 export const leer = () => ({ memo: '', ne: {}, gtw: [] });
 export const stypVon = typ => STYP_ZU_TYP[String(typ)] || '';
+// Kürzel für die Anzeige: AbSys nennt den Kältezähler KTZ, im Haus heißt er KMZ
+export const kurzArt = typ => GERAETE[stypVon(typ)]?.kurz || stypVon(typ);
 
 // ───────── Ablauf bei der Montage ─────────
 // Reihenfolge der Gerätearten in der Liste und beim Weitergehen
-export const ART_FOLGE = ['400', '300', '100', '200', '1500'];
+export const ART_FOLGE = ['100', '200', '500', '300', '400', '1500'];
 const artRang = t => (ART_FOLGE.indexOf(String(t)) + 1 || 99) + (String(t) === '1500' ? 100 : 0);
 // Geräte einer Nutzeinheit nach Geräteart, darin Raum für Raum, Rauchmelder am Ende
 export function laufweg(geraete) {
@@ -696,7 +700,7 @@ export function naechsterSchritt(auftrag, erf, nr, g) {
     if (neu && !z.name && !z.artNr) return S('katalog', pf, 'Gerätetyp wählen');
     if (z.vorhanden && z.eigen !== '1' && z.eigen !== '0') return S('feld', 'eigen', 'Wem gehört es?');
     if (neu && typ === '200' && !+(z.hzww || 0)) return S('feld', p + 'hzww', 'Heizung oder Warmwasser');
-    if (neu && typ === '200' && !+(z.bauart || 0)) return S('feld', p + 'bauart', 'Kompakt oder Split');
+    if (neu && (typ === '200' || typ === '500') && !+(z.bauart || 0)) return S('feld', p + 'bauart', 'Kompakt oder Split');
     if (neu && fehler.some(x => /^Anderes Gerät als geplant/.test(x))) return S('feld', p + 'abwGrund', 'Abweichung begründen');
     if (raumOffen(z)) return raum(z, p);
     return neu && !hatFoto(z.fotos) ? S('foto', p + 'fotos', z.vorhanden ? 'Foto mit Nummer' : 'Foto neues Gerät') : null;

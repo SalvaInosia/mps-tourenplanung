@@ -3,6 +3,7 @@ const TROPFEN = 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z', LINIE = 'fill
 const BILD = {
   400: ['kw', `<path d="${TROPFEN}" ${LINIE}/>`], 300: ['ww', `<path d="${TROPFEN}" fill="currentColor"/>`],
   100: ['hk', `<path d="M5 5v14M9.7 5v14M14.3 5v14M19 5v14M5 8h14M5 16h14" ${LINIE}/>`], 200: ['wz', `<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-4 2-5 .5 1.5 1.2 2 2 2 0-3 .5-6 2-8z" ${LINIE}/>`],
+  500: ['kz', `<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5" ${LINIE}/>`],
   1500: ['rm', `<circle cx="12" cy="12" r="8.5" ${LINIE}/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>`], '': ['so', `<rect x="4" y="5" width="16" height="14" rx="2" ${LINIE}/><path d="M8 12h8" ${LINIE}/>`],
 };
 export const zeichen = typ => { const [k, d] = BILD[typ] || BILD['']; return `<span class="zei ${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></span>`; };

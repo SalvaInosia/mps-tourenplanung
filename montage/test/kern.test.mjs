@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import * as K from '../src/kern.js'; import { DEMO_AUFTRAG } from '../src/demo.js'; import { zip } from '../src/zip.js';
+import * as K from '../src/kern.js'; import { DEMO_AUFTRAG, DEMO_STAMM } from '../src/demo.js'; import { zip } from '../src/zip.js';
 import { eingabenAus, zeitAus } from './umkehr.js';
 const jetzt = new Date(2027, 0, 15, 11, 30, 5), d = '15.01.2027 09:12', alt = '0001-400-000004711';
 const tausch = () => ({ art: 'bestand', id: alt, typ: '400', status: '1', ausbau: '15.01.2027', stand: '190.500', grund: 'Eichtausch', code: '', memo: 'Ventil & Hahn <ok>', datum: d, fotos: [{ f: 'ZTA-A-2026-9001-1.jpg', d }],
@@ -154,9 +154,9 @@ test('Artikel der Liegenschaft: Auftrag, Merkliste, Vorauswahl', () => {
 });
 
 test('Ablauf: Laufweg, nächster Schritt, Ausbaugrund vom vorigen Gerät', () => {
-  assert.deepEqual(K.laufweg([{ id: 1, RAUM: 'BA', TYP: '400' }, { id: 2, RAUM: 'WO', TYP: '1500' }, { id: 3, RAUM: 'WO', TYP: '100' }, { id: 4, RAUM: 'BA', TYP: '100' }, { id: 5, RAUM: 'BA', TYP: '1500' }]).map(x => x.id), [1, 4, 3, 5, 2]);
-  // Nach Geräteart: kalt, warm, Heizkostenverteiler, Wärmezähler, Rauchmelder
-  assert.deepEqual(K.laufweg([{ id: 1, TYP: '1500' }, { id: 2, TYP: '200' }, { id: 3, TYP: '100', RAUM: 'BA' }, { id: 4, TYP: '300', RAUM: 'BA' }, { id: 5, TYP: '400', RAUM: 'KU' }]).map(x => x.id), [5, 4, 3, 2, 1]); assert.deepEqual(K.nachArt([{ typ: '1500' }, { typ: '100' }, { typ: '400' }, { typ: '100' }]).map(x => [x.typ, x.l.length]), [['400', 1], ['100', 2], ['1500', 1]]);
+  assert.deepEqual(K.laufweg([{ id: 1, RAUM: 'BA', TYP: '400' }, { id: 2, RAUM: 'WO', TYP: '1500' }, { id: 3, RAUM: 'WO', TYP: '100' }, { id: 4, RAUM: 'BA', TYP: '100' }, { id: 5, RAUM: 'BA', TYP: '1500' }]).map(x => x.id), [4, 3, 1, 5, 2]);
+  // Nach Geräteart: Heizkostenverteiler, Wärmezähler, Kältezähler, warm, kalt, Rauchmelder
+  assert.deepEqual(K.laufweg([{ id: 1, TYP: '1500' }, { id: 2, TYP: '200' }, { id: 3, TYP: '100', RAUM: 'BA' }, { id: 4, TYP: '300', RAUM: 'BA' }, { id: 5, TYP: '400', RAUM: 'KU' }, { id: 6, TYP: '500' }]).map(x => x.id), [3, 2, 6, 4, 5, 1]); assert.deepEqual(K.nachArt([{ typ: '1500' }, { typ: '100' }, { typ: '400' }, { typ: '100' }]).map(x => [x.typ, x.l.length]), [['100', 2], ['400', 1], ['1500', 1]]);
   const a = { kopf: { TYP: '2' }, material: [], ne: [{ id: '1', geraete: [{ id: 'w', TYP: '400', NR: '000004711', RAUM: 'BA' }, { id: 'h', TYP: '100', NR: '000008801', RAUM: 'WO' }] }, { id: '2', geraete: [{ id: 'w2', TYP: '400', NR: '000004712', RAUM: 'BA' }] }] };
   const g = { art: 'bestand', id: 'w', status: '', fotos: [] }, erf = { ne: { 1: { geraete: [g] } } }, s = () => { const x = K.naechsterSchritt(a, erf, '1', g); return x && x.art + ':' + x.ziel; }, F = [{ f: 'x' }];
   const folge = [['feld:status', { status: '1', ausbau: '01.12.2026', zt: { nr: '', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:stand', { stand: '5' }], ['feld:grund', { grund: 'Eichtausch' }], ['foto:fotos', { fotos: F }], ['scan:zt', { zt: { nr: '078094517', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:zt.tippGrund', null], ['katalog:zt', null], ['foto:zt.fotos', null]];
@@ -169,4 +169,9 @@ test('Ablauf: Laufweg, nächster Schritt, Ausbaugrund vom vorigen Gerät', () =>
 test('Fotoprüfung erkennt unscharf und dunkel', () => {
   const b = 640, h = 480, bild = (breit, hell = 1) => { const p = new Uint8ClampedArray(b * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) { const k = q => 0.5 + 0.5 * Math.max(-1, Math.min(1, (Math.abs((q % 64) - 32) - 16) / breit)), v = (40 + 180 * k(x) * k(y)) * hell; p.set([v, v, v, 255], (y * b + x) * 4); } return p; };
   const u = (...x) => { const { dunkel, unscharf } = K.pruefeFoto(bild(...x), b, h); return [unscharf, dunkel]; }; assert.deepEqual(u(1), [false, false]); assert.deepEqual(u(12), [true, false]); assert.equal(u(1, 0.12)[1], true); assert.deepEqual(K.pruefeFoto(new Uint8ClampedArray(b * h * 4).fill(200), b, h).unscharf, false);
+});
+test('Kältezähler: AbSys führt ihn als 500 / KTZ, mit Bauart, ohne Heizung oder Warmwasser', () => {
+  assert.equal(K.stypVon('500'), 'KTZ'); assert.equal(K.kurzArt('500'), 'KMZ'); assert.ok(K.istFreieArt('500') && K.hatStichtag('500')); assert.equal(K.sucheGeraete(DEMO_STAMM.geraete, 'kmz').length, 1);
+  const g = { art: 'neu', uid: 'k', typ: '500', styp: K.stypVon('500'), sortnr: '9', nr: '000077001', raum: 'HR', key: 'DEMO-KMZ', name: 'Kompakt-Kältezähler 1,5', herst: 'Musterwerk', stand: '0.000', einbau: '15.01.2027', bauart: '1', fotos: [], ok: true }, erf = { memo: '', gtw: [], ne: { '0003': { datum: '15.01.2027 09:00', stat: 1, code: '', memo: '', geraete: [g] } } };
+  const xml = K.erzeugeRuecklauf(DEMO_AUFTRAG, erf, { mitaNr: '7', jetzt: new Date(2027, 0, 15), datei: 'ZTA-A-2026-9001.XML' }).xml, neu = xml.split('<AA_NEW_METER').slice(1).find(x => x.includes('000077001')); assert.match(neu, /<TYP>500<\/TYP>\s*<STYP>KTZ<\/STYP>/); assert.match(neu, /<BAUART>1<\/BAUART>/); assert.doesNotMatch(neu.split('</AA_NEW_METER>')[0], /WMZ_HZWW/);
 });

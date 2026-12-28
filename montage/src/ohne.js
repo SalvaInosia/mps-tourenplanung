@@ -1,9 +1,9 @@
 // Messstelle ohne Zähler: Hier müsste erfasst werden, es lässt sich aber kein Gerät einbauen. Das Büro legt dafür in AbSys einen Schätzzähler an.
 // In die Datei für AbSys kommt davon nichts, bis der Testimport bestätigt ist. Daten: erf.ne[NE].ohne = [{ uid, nr, typ, raum, grund, text, zug, b, h, t, nach, fotos, ok }]
 import { zeichen } from './zeichen.js';
-export const ART = { 300: ['Warmwasserzähler', 'Warmwasser'], 400: ['Kaltwasserzähler', 'Kaltwasser'], 100: ['Heizkostenverteiler', 'Heizkörper'], 200: ['Wärmezähler', 'Wärmezähler'] };
-const WASSER = ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung unter Putz'], ANDERER = 'Anderer Grund';
-export const GRUND = { 300: WASSER, 400: WASSER, 100: ['Darf nicht ausgestattet werden', 'Heizkörper nicht geeignet', 'Verkleidet oder verbaut'], 200: ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung nicht zugänglich'] };
+export const ART = { 300: ['Warmwasserzähler', 'Warmwasser'], 400: ['Kaltwasserzähler', 'Kaltwasser'], 100: ['Heizkostenverteiler', 'Heizkörper'], 200: ['Wärmezähler', 'Wärmezähler'], 500: ['Kältezähler', 'Kältezähler'] };
+const WASSER = ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung unter Putz'], LEITUNG = ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung nicht zugänglich'], ANDERER = 'Anderer Grund';
+export const GRUND = { 300: WASSER, 400: WASSER, 100: ['Darf nicht ausgestattet werden', 'Heizkörper nicht geeignet', 'Verkleidet oder verbaut'], 200: LEITUNG, 500: LEITUNG };
 export const NACH = { ja: 'Ja', nein: 'Nein', unklar: 'Nicht klar' };
 export const grundText = o => o.grund === ANDERER ? (o.text || '').trim() : o.grund || '';
 export const masse = o => o.typ !== '100' ? '' : o.zug === 'nein' ? 'Heizkörper nicht zugänglich' : [o.b, o.h, o.t].every(x => +x > 0) ? [o.b, o.h, o.t].join(' × ') + ' cm' : 'nicht vollständig aufgenommen';
@@ -26,7 +26,7 @@ export function baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, m
   function neFarbe(a, n) { const z = liste(a, n.id).length; return z ? { klasse: 'ampel gelb', text: ' · ' + z + (z === 1 ? ' Messstelle' : ' Messstellen') + ' ohne Zähler', marke: neWert(a, n).stat === 1 ? marke('Büro prüft', 'warn') : '' } : null; }
   function seite() {
     const o = jetzt(), n = neListe(auftrag()).find(x => x.id === hier().ne), w = neWert(auftrag(), n);
-    return kopf('Messstelle ohne Zähler', 'NE ' + n.id + (w.lage ? ' · ' + w.lage : '')) + `<main class="gitter"><section class="block">${wahl('typ', 'Was fehlt?', o.typ, ['300', '400', '100', '200'].map(k => [k, ART[k][0]]))}</section>
+    return kopf('Messstelle ohne Zähler', 'NE ' + n.id + (w.lage ? ' · ' + w.lage : '')) + `<main class="gitter"><section class="block">${wahl('typ', 'Was fehlt?', o.typ, ['100', '200', '500', '300', '400'].map(k => [k, ART[k][0]]))}</section>
     ${o.typ ? `<section class="block">${raumFeld('raum', o)}${wahl('grund', 'Warum geht es nicht?', o.grund, paare([...GRUND[o.typ], ANDERER]))}${o.grund === ANDERER ? feld('text', 'Kurz beschreiben', o.text, { max: 80 }) : ''}</section>
     ${o.typ === '100' ? `<section class="block">${wahl('zug', 'Kommst du an den Heizkörper heran?', o.zug, [['ja', 'Ja'], ['nein', 'Nein']])}${o.zug === 'ja' ? `<p class="mut">Maße in cm, freiwillig. Damit hat das Büro die Heizleistung für die Schätzung.</p><div class="paar drei">${feld('b', 'Breite', o.b, { modus: 'decimal', max: 6 })}${feld('h', 'Höhe', o.h, { modus: 'decimal', max: 6 })}${feld('t', 'Tiefe', o.t, { modus: 'decimal', max: 6 })}</div>` : ''}</section>` : ''}
     <section class="block">${wahl('nach', 'Lässt sich ein Zähler nachrüsten?', o.nach, Object.entries(NACH))}</section>

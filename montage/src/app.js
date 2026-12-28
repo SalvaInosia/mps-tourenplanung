@@ -163,7 +163,7 @@ function seiteListe() {
     return `<button class="karte" data-t="auftrag" data-id="${esc(a.id)}"><div class="z1"><b>${esc(d.anlage.AL_STREET || d.kopf.DESC || d.kopf.NR)}</b>${a.rueck ? marke(a.rueck.status === 'gesendet' ? (a.rueck.server === 'pruefung' ? 'Im Büro' : a.rueck.server === 'geschrieben' ? 'In AbSys' : 'Gesendet') : a.rueck.status === 'datei' ? 'Als Datei gespeichert' : 'Wartet auf Versand', a.rueck.status === 'wartet' ? 'warn' : 'gut') : a.vomBuero ? marke('Vom Büro zurück', 'warn') : angefangen(a) ? marke('In Arbeit', 'blau') : ''}</div>
       <p>${esc([d.anlage.AL_PLZ, d.anlage.AL_ORT].filter(Boolean).join(' '))}</p><p class="mut">${esc(d.typ.name)} · ${esc(d.kopf.NR)}${a.rest ? ' · Rest' : ''}</p>
       <div class="z2"><span>${terminText(d) ? esc(terminText(d)) : 'Ohne Termin'}</span><span>${fertig} von ${ne.length} NE</span></div><div class="bal"><i style="width:${ne.length ? Math.round(fertig / ne.length * 100) : 0}%"></i></div></button>`; };
-  return `<header><div class="kt"><h1>Montage</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund" data-t="holen" ${Z.laedt ? 'disabled' : ''}>${Z.laedt ? 'Lädt …' : 'Aktualisieren'}</button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>
+  return `<header><div class="kt"><h1>Messpilot</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund" data-t="holen" ${Z.laedt ? 'disabled' : ''}>${Z.laedt ? 'Lädt …' : 'Aktualisieren'}</button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>
   <main>${!Z.stamm || Z.stamm.beispiel ? `<div class="tipp warn"><b>Gerätekatalog fehlt.</b> Ohne Stammdaten gibt es keine Räume, Codes und Gerätetypen. <button class="link" data-t="einst">Jetzt laden</button></div>` : ''}${!Z.einst.monteurNr ? `<div class="tipp warn"><b>Monteur-Nummer fehlt.</b> Sie wird für den Rücklauf an AbSys gebraucht. <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${Z.auftraege.length > 3 ? `<input class="suche" data-suche placeholder="Adresse, Auftrag, Name oder Gerätenummer" value="${esc(Z.suche)}">` : ''}
   <div id="treffer">${aktiv.map(karte).join('') || (q ? '<p class="leer">Nichts gefunden.</p>' : `<div class="leer"><p>Keine offenen Aufträge auf diesem Gerät.</p><button class="b" data-t="demo">Beispielauftrag ausprobieren</button></div>`)}${weg.length ? `<h2>Abgeschlossen</h2>${weg.map(karte).join('')}` : ''}</div>
@@ -220,12 +220,12 @@ async function artAbgleich() {
 }
 function artLerne(a, typ, w, z) { if (!z?.key || !K.istFreieArt(typ)) return; const f = artMerk(a)[typ]?.[w], g = z.abwGrund?.trim() || ''; if (!f?.l.includes(z.key) || g && f.grund?.[z.key] !== g) artAendern(a, typ, w, z.key, 'dazu', g); }
 const artGrund = (typ, w, key) => artMerk(auftrag())[typ]?.[w]?.grund?.[key] || '';
-const ARTEN = ['100', '200', '300', '400'];
+const ARTEN = ['100', '200', '500', '300', '400'];
 const artTypen = a => [...new Set([...ARTEN, ...neListe(a).flatMap(n => n.geraete.map(g => g.TYP)), ...lese(a).material.map(m => m.TYP), ...Object.keys(artMerk(a))])].filter(t => K.istFreieArt(t) && (ARTEN.includes(t) || artikel(a, t, 'ein').length || artikel(a, t, 'aus').length));
 const artName = typ => K.GERAETE[K.stypVon(typ)]?.name || typ;
 function artKarte(a) {
   const l = artTypen(a).map(t => [t, artikel(a, t, 'ein').filter(x => x.std)[0]]).filter(x => x[1]);
-  return `<button class="karte" data-t="artikel"><div class="z1"><b>Artikel der Liegenschaft</b></div>${l.length ? l.map(([t, x]) => `<p class="mut">${esc(K.stypVon(t))}: ${esc(x.g.n)}</p>`).join('') : '<p class="mut">Noch kein Artikel vorausgewählt. Hier einmal festlegen, dann ist er bei jedem Gerät eingetragen.</p>'}</button>`;
+  return `<button class="karte" data-t="artikel"><div class="z1"><b>Artikel der Liegenschaft</b></div>${l.length ? l.map(([t, x]) => `<p class="mut">${esc(K.kurzArt(t))}: ${esc(x.g.n)}</p>`).join('') : '<p class="mut">Noch kein Artikel vorausgewählt. Hier einmal festlegen, dann ist er bei jedem Gerät eingetragen.</p>'}</button>`;
 }
 function seiteArtikel() {
   const a = auftrag();
@@ -304,7 +304,7 @@ const typFeld = (z, typ, pfad, frei, w = 'ein') => `${frei ? artListe(typ) : ''}
 function wiederTeil(z) {
   return `<p class="mut">Nummer ${esc(K.kurzNr(z.nr))} und Gerätetyp bleiben gleich. Das Büro prüft jede Wiedermontage vor der Übergabe an AbSys.</p><div class="paar">${feld('zt.einbau', 'Montiert am', K.datumIso(z.einbau), { typ: 'date' })}${feld('zt.stand', 'Stand bei Montage', z.stand, { modus: 'decimal' })}</div>${raumFeld('zt.raum', z)}${raumGrund('zt.raum', z)}${fotoFeld(z.fotos, 'zt.fotos', 'Foto nach der Montage', 2)}`;
 }
-const wmzWahl = (z, typ, p = '') => `${typ === '200' ? wahl(p + 'hzww', 'Misst', z.hzww, [[1, 'Heizung'], [2, 'Warmwasser'], [3, 'Beides']]) : ''}${typ === '200' || typ === '210' ? wahl(p + 'bauart', 'Bauart', z.bauart, [[1, 'Kompakt'], [2, 'Split']]) : ''}`;
+const wmzWahl = (z, typ, p = '') => `${typ === '200' ? wahl(p + 'hzww', 'Misst', z.hzww, [[1, 'Heizung'], [2, 'Warmwasser'], [3, 'Beides']]) : ''}${typ === '200' || typ === '500' ? wahl(p + 'bauart', 'Bauart', z.bauart, [[1, 'Kompakt'], [2, 'Split']]) : ''}`;
 function neuTeil(z, typ, pfad, rwm) {
   const p = pfad ? pfad + '.' : '';
   return `<div class="nummer">${feld(p + 'nr', 'Gerätenummer', K.kurzNr(z.nr), { modus: 'numeric', max: rwm ? 12 : 9 })}<button class="b" data-t="scan" data-p="${pfad}">Scannen</button></div>
@@ -366,7 +366,7 @@ function hkVorhandene(g) {
 function seiteGeraet() {
   const g = ger(), o = origin(), rwm = istRwm(g, o), s = +g.status, typ = o?.TYP || g.typ, a = auftrag();
   const neuNur = g.art === 'neu' || g.art === 'rwm', aus = !neuNur && (s === 1 || s === 2) && !g.fort && !g.leer, platz = K.istPlatzhalter(o?.NR), ein = s === 1 || s === 3;
-  const titel = o ? (K.stypVon(typ) || o.STYP) + ' ' + nrText(o.NR) : { alt: 'Altes Gerät', neu: 'Neues Gerät', rwm: g.vorhanden ? 'Vorhandener Rauchmelder' : 'Rauchmelder' }[g.art];
+  const titel = o ? (K.kurzArt(typ) || o.STYP) + ' ' + nrText(o.NR) : { alt: 'Altes Gerät', neu: 'Neues Gerät', rwm: g.vorhanden ? 'Vorhandener Rauchmelder' : 'Rauchmelder' }[g.art];
   const p = K.pruefeGeraet(lese(a), a.erf, hier().ne, g), zeige = hier().geprueft || g.ok;
   const bits = o ? +(o.AUFGABEB || 0) : 0, zko = lese(a).kopf.TYP === '12';
   const statusWahl = (o || g.art === 'alt') ? wahl('status', platz ? 'Was ist vor Ort?' : 'Was ist mit dem alten Gerät?', g.wieder ? 'W' : g.fort ? 'F' : g.leer ? 'N' : g.status, (platz ? ['N', 1, 2, 4, 'F', 5] : [1, ...(rwm ? [] : ['W']), 2, 'F', 4, 5]).filter(x => g.art !== 'alt' || x !== 'F').map(x => [x, x === 'F' ? (platz ? 'Kein Gerät vorhanden, keins eingebaut' : 'Nicht mehr vorhanden, kein neues Gerät') : x === 'N' ? 'Neues Gerät eingebaut, vorher keins da' : x === 'W' ? 'Altgerät wieder montiert' : rwm && x === 4 ? 'Nicht nötig, alles in Ordnung' : K.STATUS[x]])) : '';
@@ -419,11 +419,11 @@ function geheStatt(s) { hinweisWeg(); Z.weg[Z.weg.length - 1] = s; male(); scrol
 function oeffneBestand(a, nr, o) { if (!eintrag(a, nr, o)) erfNe(a, nr).geraete.push({ art: 'bestand', id: o.id, typ: o.TYP, uid: uid(), status: '', code: '', memo: '', fotos: [] }); return { s: 'geraet', a: a.id, ne: nr, id: o.id }; }
 // Geräteart in der offenen Maske wechseln, ohne sie zu verlassen
 function artLeiste(g, a) {
-  if (lese(a).typ.rwm) return ''; const l = [...ARTEN, ...(g.art === 'alt' ? [] : ['1500'])], kurz = { 100: 'HKV', 200: 'Wärme&shy;zähler', 300: 'Warm&shy;wasser', 400: 'Kalt&shy;wasser', 1500: 'Rauch&shy;melder' };
+  if (lese(a).typ.rwm) return ''; const l = [...ARTEN, ...(g.art === 'alt' ? [] : ['1500'])], kurz = { 100: 'HKV', 200: 'Wärme&shy;zähler', 500: 'Kälte&shy;zähler', 300: 'Warm&shy;wasser', 400: 'Kalt&shy;wasser', 1500: 'Rauch&shy;melder' };
   return `<div class="arten" role="group" aria-label="Geräteart">${l.map(t => `<button data-t="artWechsel" data-typ="${t}" class="${g.typ === t ? 'an' : ''}" aria-pressed="${g.typ === t}">${kurz[t]}</button>`).join('')}</div>`;
 }
 function standInfo(g, o) {
-  const typ = o?.TYP || g.typ; if (!o?.ABL_STD || !['200', '210', '300', '400'].includes(typ) || !g.stand || K.stand(g.stand) === null) return '';
+  const typ = o?.TYP || g.typ; if (!o?.ABL_STD || !['200', '500', '300', '400'].includes(typ) || !g.stand || K.stand(g.stand) === null) return '';
   const x = K.pruefeGeraet(lese(auftrag()), auftrag().erf, hier().ne, g).buero.find(y => y.art === 'stand'), v = (+K.stand(g.stand) - +o.ABL_STD).toLocaleString('de-DE', { maximumFractionDigits: 3 });
   return x ? `<div class="tipp warn"><b>Stand bitte noch einmal ablesen.</b> ${esc(x.text)}.</div>` : `<p class="mut">Verbrauch seit der letzten Ablesung: ${v} ${esc(o.UNIT || '')}</p>`;
 }
@@ -508,7 +508,7 @@ function geraetAls(o, w = 'ein') { const g = artikel(auftrag(), o.TYP, w).find(x
 const geplant = (a, typ) => lese(a).material.filter(m => m.ZE_KEY).map(m => Z.stamm?.geraete.find(g => g.key === m.ZE_KEY && g.typ === typ)).filter(Boolean);
 
 // Split-Zähler am Namen erkennen; der Monteur kann es ändern
-function splitVor(z, typ) { if (!z || typ !== '200') return; if (G.istSplit(z.name)) { if (!+(z.bauart || 0)) { z.bauart = '2'; z.splitAuto = true; } } else if (z.splitAuto) { z.bauart = ''; delete z.splitAuto; } }
+function splitVor(z, typ) { if (!z || typ !== '200' && typ !== '500') return; if (G.istSplit(z.name)) { if (!+(z.bauart || 0)) { z.bauart = '2'; z.splitAuto = true; } } else if (z.splitAuto) { z.bauart = ''; delete z.splitAuto; } }
 function geaendert(g) { queueMicrotask(fuss); g.ok = false; splitVor(g, g.typ); splitVor(g.zt, g.typ); const a = auftrag(), e = a.erf.ne[hier().ne]; if (e && +e.stat === 1) e.stat = 0; merke(a); }
 
 document.addEventListener('input', ev => {

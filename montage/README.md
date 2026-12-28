@@ -106,7 +106,8 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 
 ### Darstellung
 
-- Geräteliste je Nutzeinheit nach Geräteart: Kaltwasser, Warmwasser, Heizkostenverteiler, Wärmezähler, Rauchmelder. „Fertig, nächstes Gerät“ folgt derselben Reihenfolge (`laufweg` in `src/kern.js`).
+- Name der App: Messpilot. Kältezähler heißen in AbSys `KTZ` (Typ 500), in der App KMZ.
+- Geräteliste je Nutzeinheit nach Geräteart: Heizkostenverteiler, Wärmezähler, Kältezähler, Warmwasser, Kaltwasser, Rauchmelder. „Fertig, nächstes Gerät“ folgt derselben Reihenfolge (`laufweg` in `src/kern.js`).
 - Hell, Dunkel oder Automatisch über das Kreis-Symbol oben rechts, je Gerät gemerkt. Farben stehen nur als Variablen am Anfang von `src/stil.css`, Symbole und Umschalter in `src/zeichen.js`.
 
 ### Messstelle ohne Zähler

@@ -47,7 +47,7 @@ export function bereite(bytes) {
 // ───────── Geräteliste für die Engelmann-Software, im Aufbau wie AbSys sie erzeugt ─────────
 const LISTENKOPF = 'Number Route:;Description Route:;Comment Route BO:;Comment Route E:;Number Estate:;Description Estate:;Timeout Estate Minutes:;Mode Estate:;Comment Estate BO:;Comment Estate E:;Number Meter:;Number Customer:;Unitnumber:;Unitdescription:;Comment Meter BO:;Comment Meter E:;Mediumcode:;AESKey:;StatusByte:;RSSI Value:;' + [0, 1, 2, 3].map(i => `Current Value/Billing Date Value(${i}):;;`).join('');
 const LISTENENDE = ';'.repeat(10) + [0, 1, 2, 3].map(i => `RAW${i};;`).join('') + [0, 1, 2, 3].map(i => `RAW${i}DATE;01-01-0001;`).join('');
-export const MEDIUM = { 100: '0x08', 200: '0x04', 210: '0x0A', 300: '0x06', 400: '0x07', 1500: '0x1A' };
+export const MEDIUM = { 100: '0x08', 200: '0x04', 500: '0x0A', 300: '0x06', 400: '0x07', 1500: '0x1A' };
 const rein = t => String(t ?? '').replace(/[;"\s]+/g, ' ').trim();
 const CP = new Map([...new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i))].map((c, i) => [c, i]));
 const alsBytes = t => Uint8Array.from([...t.normalize('NFC')], c => CP.get(c) ?? 0x3f);
