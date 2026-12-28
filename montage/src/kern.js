@@ -673,11 +673,15 @@ export const leer = () => ({ memo: '', ne: {}, gtw: [] });
 export const stypVon = typ => STYP_ZU_TYP[String(typ)] || '';
 
 // ───────── Ablauf bei der Montage ─────────
-// Geräte einer Nutzeinheit in Laufrichtung: Raum für Raum, Rauchmelder am Ende
+// Reihenfolge der Gerätearten in der Liste und beim Weitergehen
+export const ART_FOLGE = ['400', '300', '100', '200', '1500'];
+const artRang = t => (ART_FOLGE.indexOf(String(t)) + 1 || 99) + (String(t) === '1500' ? 100 : 0);
+// Geräte einer Nutzeinheit nach Geräteart, darin Raum für Raum, Rauchmelder am Ende
 export function laufweg(geraete) {
-  const raeume = [...new Set(geraete.map(g => g.RAUM || ''))], w = g => (g.TYP === '1500' ? 1e6 : 0) + raeume.indexOf(g.RAUM || '');
+  const raeume = [...new Set(geraete.map(g => g.RAUM || ''))], w = g => artRang(g.TYP) * 1e4 + raeume.indexOf(g.RAUM || '');
   return geraete.map((g, i) => [g, i]).sort((x, y) => w(x[0]) - w(y[0]) || x[1] - y[1]).map(x => x[0]);
 }
+export const nachArt = l => [...new Set(l.map(x => String(x.typ)))].sort((a, b) => artRang(a) - artRang(b)).map(typ => ({ typ, l: l.filter(x => String(x.typ) === typ) }));
 // Was fehlt als Nächstes? { art: feld|foto|scan|typ|katalog|raum|pruef, ziel, text }, null = Gerät ist vollständig
 export function naechsterSchritt(auftrag, erf, nr, g) {
   const fehler = pruefeGeraet(auftrag, erf, nr, g).fehler; if (!fehler.length) return null;

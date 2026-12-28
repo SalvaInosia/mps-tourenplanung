@@ -9,10 +9,12 @@ import { funkNr } from './funk.js';
 import { baueAblesung } from './ablseite.js';
 import { baueHeizraum } from './heizraum.js';
 import * as G from './gruppen.js';
+import { zeichen, farbKnopf, starteFarbe } from './zeichen.js';
 import { baueOhne, fehlt as ohneFehlt } from './ohne.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
 
 // ───────────────────────── Zustand ─────────────────────────
+starteFarbe();
 const Z = { auftraege: [], stamm: null, ich: null, einst: { monteurNr: '' }, weg: [{ s: 'liste' }], suche: '', laedt: false, zuletzt: [], produkt: {}, hkBib: null, artikel: {}, artOffen: [], geraet: '', gruppen: {} };
 const $ = (q, w = document) => w.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -97,7 +99,7 @@ setInterval(() => { sichereAlle(); if (Z.artOffen.length) planeArtikel(0); }, 60
 // ───────────────────────── Navigation ─────────────────────────
 history.scrollRestoration = 'manual';
 const hinweisWeg = () => { $('#hinweis').className = ''; };
-function gehe(s) { hinweisWeg(); Z.weg.push(s); history.pushState({ n: Z.weg.length }, ''); male(); scrollTo(0, 0); }
+function gehe(s) { hinweisWeg(); blattZu(); Z.weg.push(s); history.pushState({ n: Z.weg.length }, ''); male(); scrollTo(0, 0); }
 const zurueck = () => Z.weg.length > 1 ? history.back() : male();
 // Geräte, die nur angesehen und nicht ausgefüllt wurden, nicht als „angefangen“ zurücklassen
 function raeumeAuf() {
@@ -131,7 +133,7 @@ function neNachfuehren(a, nr) {
 const jetztDatum = () => K.datum(new Date());
 
 // ───────────────────────── Bausteine ─────────────────────────
-const kopf = (t, u = '', rechts = '') => `<header><button class="zur" data-t="zurueck" aria-label="Zurück">‹</button><div class="kt"><h1>${esc(t)}</h1>${u ? `<p>${esc(u)}</p>` : ''}</div>${rechts}</header>`;
+const kopf = (t, u = '', rechts = '') => `<header><button class="zur" data-t="zurueck" aria-label="Zurück">‹</button><div class="kt"><h1>${esc(t)}</h1>${u ? `<p>${esc(u)}</p>` : ''}</div>${rechts}${farbKnopf}</header>`;
 const feld = (n, l, v = '', o = {}) => `<label class="f ${o.k || ''}"><span>${esc(l)}</span>${o.mehr ? `<textarea data-f="${n}" rows="2">${esc(v)}</textarea>` : `<input data-f="${n}" value="${esc(v)}" type="${o.typ || 'text'}" ${o.nur ? 'readonly' : ''} ${o.modus ? `inputmode="${o.modus}"` : ''} ${o.max ? `maxlength="${o.max}"` : ''} enterkeyhint="next" autocomplete="off" autocapitalize="${o.gross || 'off'}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.info ? `<small>${esc(o.info)}</small>` : ''}</label>`;
 const auswahl = (n, l, v, opt, o = {}) => { const liste = opt.map(x => Array.isArray(x) ? x : [x, x]); if (v && !liste.some(x => x[0] === v)) liste.push([v, v]); return `<label class="f ${o.k || ''}"><span>${esc(l)}</span><select data-f="${n}">${o.leer === false ? '' : `<option value="">${esc(o.leer || 'Bitte wählen')}</option>`}${liste.map(([w, t]) => `<option value="${esc(w)}" ${w === String(v ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${o.info ? `<small>${esc(o.info)}</small>` : ''}</label>`; };
 const wahl = (n, l, v, opt) => `<fieldset class="wahl"><legend>${esc(l)}</legend>${opt.map(([w, t]) => `<label><input type="radio" name="${n}" data-f="${n}" value="${w}" ${String(v ?? '') === String(w) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</fieldset>`;
@@ -161,7 +163,7 @@ function seiteListe() {
     return `<button class="karte" data-t="auftrag" data-id="${esc(a.id)}"><div class="z1"><b>${esc(d.anlage.AL_STREET || d.kopf.DESC || d.kopf.NR)}</b>${a.rueck ? marke(a.rueck.status === 'gesendet' ? (a.rueck.server === 'pruefung' ? 'Im Büro' : a.rueck.server === 'geschrieben' ? 'In AbSys' : 'Gesendet') : a.rueck.status === 'datei' ? 'Als Datei gespeichert' : 'Wartet auf Versand', a.rueck.status === 'wartet' ? 'warn' : 'gut') : a.vomBuero ? marke('Vom Büro zurück', 'warn') : angefangen(a) ? marke('In Arbeit', 'blau') : ''}</div>
       <p>${esc([d.anlage.AL_PLZ, d.anlage.AL_ORT].filter(Boolean).join(' '))}</p><p class="mut">${esc(d.typ.name)} · ${esc(d.kopf.NR)}${a.rest ? ' · Rest' : ''}</p>
       <div class="z2"><span>${terminText(d) ? esc(terminText(d)) : 'Ohne Termin'}</span><span>${fertig} von ${ne.length} NE</span></div><div class="bal"><i style="width:${ne.length ? Math.round(fertig / ne.length * 100) : 0}%"></i></div></button>`; };
-  return `<header><div class="kt"><h1>Montage</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund" data-t="holen" ${Z.laedt ? 'disabled' : ''}>${Z.laedt ? 'Lädt …' : 'Aktualisieren'}</button><button class="rund" data-t="einst">Einstellungen</button></header>
+  return `<header><div class="kt"><h1>Montage</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund" data-t="holen" ${Z.laedt ? 'disabled' : ''}>${Z.laedt ? 'Lädt …' : 'Aktualisieren'}</button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>
   <main>${!Z.stamm || Z.stamm.beispiel ? `<div class="tipp warn"><b>Gerätekatalog fehlt.</b> Ohne Stammdaten gibt es keine Räume, Codes und Gerätetypen. <button class="link" data-t="einst">Jetzt laden</button></div>` : ''}${!Z.einst.monteurNr ? `<div class="tipp warn"><b>Monteur-Nummer fehlt.</b> Sie wird für den Rücklauf an AbSys gebraucht. <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${Z.auftraege.length > 3 ? `<input class="suche" data-suche placeholder="Adresse, Auftrag, Name oder Gerätenummer" value="${esc(Z.suche)}">` : ''}
   <div id="treffer">${aktiv.map(karte).join('') || (q ? '<p class="leer">Nichts gefunden.</p>' : `<div class="leer"><p>Keine offenen Aufträge auf diesem Gerät.</p><button class="b" data-t="demo">Beispielauftrag ausprobieren</button></div>`)}${weg.length ? `<h2>Abgeschlossen</h2>${weg.map(karte).join('')}` : ''}</div>
@@ -266,16 +268,18 @@ function nutzerTeil(w, st, zu) {
 }
 function seiteNe() {
   const a = auftrag(), nr = hier().ne, n = neListe(a).find(x => x.id === nr), w = neWert(a, n), e = a.erf.ne[nr] || { geraete: [] }, rwm = lese(a).typ.rwm, zu = !!a.rueck, aufnahme = lese(a).kopf.TYP === '9', nutzer = nutzerStand(a, n), gesperrt = nutzer.offen && !e.geraete.length;
-  const alt = K.laufweg(n.geraete).map(g => { const x = eintrag(a, nr, g); return `<button class="karte ger" data-t="geraet" data-id="${esc(g.id)}"><div class="z1"><b>${esc(K.stypVon(g.TYP) || g.STYP)} ${esc(nrText(g.NR))}</b>${vorErledigt(g) && !x ? marke('Bereits erledigt', 'gut') : geraetMarke(x)}</div><p>${esc([raumName(x?.raum ?? g.RAUM), g.ZI].filter(Boolean).join(' '))}${g.DESCM || g.DESC ? ' · ' + esc(g.DESCM || g.DESC) : ''}</p>${x?.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(x.zt.nr))}</p>` : ''}${g.AUFGABEM ? `<p class="auf">${esc(g.AUFGABEM)}</p>` : ''}</button>`; }).join('');
-  const neu = e.geraete.filter(g => g.art !== 'bestand').map(g => `<button class="karte ger" data-t="geraetNeu" data-uid="${g.uid}"><div class="z1"><b>${esc(K.stypVon(g.typ))} ${esc(nrText(g.nr))}</b>${geraetMarke(g)}</div><p>${esc(g.art === 'alt' || g.vorhanden ? 'Vor Ort aufgenommen' : 'Neu eingebaut')} · ${esc(raumName(g.raum))}</p>${g.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(g.zt.nr))}</p>` : ''}</button>`).join('');
+  const zeile = (typ, attr, num, m, unter, mehr, fertig) => ({ typ: String(typ), fertig, html: `<button class="karte eng ger" ${attr}>${zeichen(typ)}<div><b>${esc(num)}</b><p>${esc(unter.filter(Boolean).join(' · '))}</p>${mehr}</div>${m}</button>` }), neuText = x => x?.zt?.nr ? `<p class="neu">Neu: ${esc(nrText(x.zt.nr))}</p>` : '';
+  const alle = [...K.laufweg(n.geraete).map(g => { const x = eintrag(a, nr, g), da = vorErledigt(g) && !x; return zeile(g.TYP, `data-t="geraet" data-id="${esc(g.id)}"`, nrText(g.NR), da ? marke('Bereits erledigt', 'gut') : geraetMarke(x), [[raumName(x?.raum ?? g.RAUM), g.ZI].filter(Boolean).join(' '), g.DESCM || g.DESC], neuText(x) + (g.AUFGABEM ? `<p class="auf">${esc(g.AUFGABEM)}</p>` : ''), da || !!x?.ok); }),
+    ...e.geraete.filter(g => g.art !== 'bestand').map(g => zeile(g.typ, `data-t="geraetNeu" data-uid="${g.uid}"`, nrText(g.nr), geraetMarke(g), [raumName(g.raum), g.art === 'alt' || g.vorhanden ? 'Vor Ort aufgenommen' : 'Neu eingebaut'], neuText(g), !!g.ok)), ...OHNE.karten(a, nr)];
+  const gruppen = K.nachArt(alle).map(({ typ, l }) => `<section class="artgr"><h3 class="artkopf">${esc(artName(typ))}<small>${l.filter(x => x.fertig).length} von ${l.length} erledigt</small></h3>${l.map(x => x.html).join('')}</section>`).join(''), fertig = alle.filter(x => x.fertig).length;
   const besuche = [0, 1, 2, 3, 4].map(i => e.tm?.[i]?.date ? e.tm[i] : n.tm[i]?.date ? n.tm[i] : null).filter(Boolean);
   return kopf('NE ' + nr + (w.lage ? ' · ' + w.lage : ''), w.name, neMarke(w.stat)) + `<main>
   ${besuche.length ? `<div class="tipp warn"><b>Nicht angetroffen:</b> ${besuche.map(t => esc(t.date)).join('; ')}</div>` : ''}
   ${HZR.neTipp(a, n)}
   ${nutzerTeil(w, nutzer, zu)}
   ${gesperrt ? `<section class="block kompakt"><h2>2. Geräte</h2><p class="mut">${n.geraete.length ? n.geraete.length + ' Geräte im Auftrag. ' : ''}Geht weiter, sobald Name und Lage eingetragen sind.</p></section>` : `<h2 class="schritt">2. Geräte</h2>
-  ${alt || neu || e.ohne?.length ? alt + neu + OHNE.karten(a, nr) : '<p class="leer">Noch keine Geräte erfasst.</p>'}
-  ${zu ? '' : `<div class="reihe drei">${rwm ? '' : aufnahme ? `<button class="b" data-t="dazu" data-art="neu">Neues Gerät einbauen</button><button class="b zweit" data-t="dazu" data-art="alt">Vorhandenes Gerät aufnehmen</button>` : `<button class="b zweit" data-t="dazu" data-art="alt">Altes Gerät aufnehmen</button><button class="b zweit" data-t="dazu" data-art="neu">Neues Gerät ohne Vorgänger</button>`}<button class="b zweit" data-t="dazu" data-art="rwm">Rauchmelder einbauen</button><button class="b zweit" data-t="dazu" data-art="rwm" data-da="1">Vorhandenen Rauchmelder aufnehmen</button>${OHNE.knopf(a)}</div>
+  ${alle.length ? `<div class="fort"><span>${fertig} von ${alle.length} erledigt</span><div class="bal"><i style="width:${Math.round(fertig / alle.length * 100)}%"></i></div></div>${gruppen}` : '<p class="leer">Noch keine Geräte erfasst.</p>'}
+  ${zu ? '' : `<button class="b zweit" data-t="hinzu">Gerät hinzufügen</button>
   ${bestandHtml(a, nr)}
   <section class="block"><h2>Unterschrift Nutzer (freiwillig)</h2>${e.sig?.f ? `<div class="fr"><button class="foto breit" data-t="sigNeu"><img data-foto="${esc(e.sig.f)}" alt="Unterschrift"></button></div><p class="mut">${esc(e.sig.d)}</p>` : '<button class="b zweit" data-t="sigNeu">Unterschreiben lassen</button>'}</section>
   <section class="block"><h2>3. Abschluss der Nutzeinheit</h2>${auswahl('code', 'Code', e.code ?? '', codes('codeNe'), { leer: 'Kein Code' })}${feld('memo', 'Bemerkung', e.memo ?? '', { mehr: 1 })}</section>`}`}</main>
@@ -794,7 +798,9 @@ const TUN = {
     const e = a.erf.ne[hier().ne]; e.geraete = e.geraete.filter(x => x !== g); geheStatt({ s: 'geraet', a: a.id, ne: hier().ne, uid: legeAn(a, hier().ne, typ === '1500' ? 'rwm' : 'neu', false, typ, g.raum) });
   },
   geraetNeu: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); hier().y = scrollY; gehe({ s: 'geraet', a: hier().a, ne: hier().ne, uid: t.dataset.uid }); },
-  dazu: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); const a = auftrag(), h = hier(), l = (a.erf.ne[h.ne]?.geraete || []).filter(g => g.art === t.dataset.art); h.y = scrollY; gehe({ s: 'geraet', a: a.id, ne: h.ne, uid: legeAn(a, h.ne, t.dataset.art, !!t.dataset.da, l[l.length - 1]?.typ) }); },
+  hinzu: () => { const a = auftrag(), auf = lese(a).kopf.TYP === '9', k = (art, t, da, haupt) => `<button class="b ${haupt ? '' : 'zweit'}" data-t="dazu" data-art="${art}" ${da ? 'data-da="1"' : ''}>${t}</button>`; if (a.rueck) return;
+    blatt(`<div class="bk"><h2>Was möchtest du hinzufügen?</h2><button class="link" data-t="blattZu">Schließen</button></div>${lese(a).typ.rwm ? '' : `<h3>Zähler und Heizkostenverteiler</h3>${auf ? k('neu', 'Neues Gerät einbauen', 0, 1) + k('alt', 'Vorhandenes Gerät aufnehmen') : k('alt', 'Altes Gerät aufnehmen') + k('neu', 'Neues Gerät ohne Vorgänger')}${OHNE.knopf(a)}`}<h3>Rauchmelder</h3>${k('rwm', 'Rauchmelder einbauen')}${k('rwm', 'Vorhandenen Rauchmelder aufnehmen', 1)}`); },
+  dazu: t => { blattZu(); if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); const a = auftrag(), h = hier(), l = (a.erf.ne[h.ne]?.geraete || []).filter(g => g.art === t.dataset.art); h.y = scrollY; gehe({ s: 'geraet', a: a.id, ne: h.ne, uid: legeAn(a, h.ne, t.dataset.art, !!t.dataset.da, l[l.length - 1]?.typ) }); },
   gtw: t => { if (auftrag().rueck) return melde('Der Auftrag ist abgeschlossen.'); hier().y = scrollY; gehe({ s: 'gtw', a: hier().a, uid: t.dataset.uid }); },
   gtwNeu: t => {
     const a = auftrag(), da = !!t.dataset.da, id = uid(), l = lese(a).anlage, p = geplant(a, '3000');

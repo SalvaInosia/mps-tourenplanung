@@ -155,6 +155,8 @@ test('Artikel der Liegenschaft: Auftrag, Merkliste, Vorauswahl', () => {
 
 test('Ablauf: Laufweg, nächster Schritt, Ausbaugrund vom vorigen Gerät', () => {
   assert.deepEqual(K.laufweg([{ id: 1, RAUM: 'BA', TYP: '400' }, { id: 2, RAUM: 'WO', TYP: '1500' }, { id: 3, RAUM: 'WO', TYP: '100' }, { id: 4, RAUM: 'BA', TYP: '100' }, { id: 5, RAUM: 'BA', TYP: '1500' }]).map(x => x.id), [1, 4, 3, 5, 2]);
+  // Nach Geräteart: kalt, warm, Heizkostenverteiler, Wärmezähler, Rauchmelder
+  assert.deepEqual(K.laufweg([{ id: 1, TYP: '1500' }, { id: 2, TYP: '200' }, { id: 3, TYP: '100', RAUM: 'BA' }, { id: 4, TYP: '300', RAUM: 'BA' }, { id: 5, TYP: '400', RAUM: 'KU' }]).map(x => x.id), [5, 4, 3, 2, 1]); assert.deepEqual(K.nachArt([{ typ: '1500' }, { typ: '100' }, { typ: '400' }, { typ: '100' }]).map(x => [x.typ, x.l.length]), [['400', 1], ['100', 2], ['1500', 1]]);
   const a = { kopf: { TYP: '2' }, material: [], ne: [{ id: '1', geraete: [{ id: 'w', TYP: '400', NR: '000004711', RAUM: 'BA' }, { id: 'h', TYP: '100', NR: '000008801', RAUM: 'WO' }] }, { id: '2', geraete: [{ id: 'w2', TYP: '400', NR: '000004712', RAUM: 'BA' }] }] };
   const g = { art: 'bestand', id: 'w', status: '', fotos: [] }, erf = { ne: { 1: { geraete: [g] } } }, s = () => { const x = K.naechsterSchritt(a, erf, '1', g); return x && x.art + ':' + x.ziel; }, F = [{ f: 'x' }];
   const folge = [['feld:status', { status: '1', ausbau: '01.12.2026', zt: { nr: '', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:stand', { stand: '5' }], ['feld:grund', { grund: 'Eichtausch' }], ['foto:fotos', { fotos: F }], ['scan:zt', { zt: { nr: '078094517', einbau: '01.12.2026', raum: 'BA', stand: '0', fotos: [] } }], ['feld:zt.tippGrund', null], ['katalog:zt', null], ['foto:zt.fotos', null]];

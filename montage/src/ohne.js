@@ -1,5 +1,6 @@
 // Messstelle ohne Zähler: Hier müsste erfasst werden, es lässt sich aber kein Gerät einbauen. Das Büro legt dafür in AbSys einen Schätzzähler an.
 // In die Datei für AbSys kommt davon nichts, bis der Testimport bestätigt ist. Daten: erf.ne[NE].ohne = [{ uid, nr, typ, raum, grund, text, zug, b, h, t, nach, fotos, ok }]
+import { zeichen } from './zeichen.js';
 export const ART = { 300: ['Warmwasserzähler', 'Warmwasser'], 400: ['Kaltwasserzähler', 'Kaltwasser'], 100: ['Heizkostenverteiler', 'Heizkörper'], 200: ['Wärmezähler', 'Wärmezähler'] };
 const WASSER = ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung unter Putz'], ANDERER = 'Anderer Grund';
 export const GRUND = { 300: WASSER, 400: WASSER, 100: ['Darf nicht ausgestattet werden', 'Heizkörper nicht geeignet', 'Verkleidet oder verbaut'], 200: ['Keine Einbauvorrichtung', 'Kein Platz', 'Leitung nicht zugänglich'] };
@@ -19,7 +20,7 @@ export const befunde = n => (n?.ohne || []).filter(o => o.typ).map(o => ({ nr: o
 export function baueOhne({ esc, melde, gehe, kopf, hier, lese, auftrag, erfNe, merke, neuMalen, zurueck, frage, loescheFoto, feld, wahl, fotoFeld, raumFeld, raumName, marke, neWert, neListe, uid, zeit }) {
   const liste = (a, ne) => a.erf.ne[ne]?.ohne || [], jetzt = () => liste(auftrag(), hier().ne).find(o => o.uid === hier().uid), paare = l => l.map(x => [x, x]);
   const offen = l => l.length ? `<div class="tipp schlecht"><b>Fehlt noch:</b> ${esc(l.join(', '))}</div>` : '';
-  const karten = (a, ne) => liste(a, ne).map(o => { const t = `<div class="z1"><b>${esc(o.nr)}</b>${marke(o.ok ? 'Ohne Zähler' : 'Angefangen', 'warn')}</div><p>${esc([ART[o.typ]?.[0], raumName(o.raum)].filter(Boolean).join(', '))}</p><p class="mut">${esc(grundText(o))}</p>`; return a.rueck ? `<div class="karte ampel gelb">${t}</div>` : `<button class="karte ampel gelb" data-t="ohneAuf" data-uid="${o.uid}">${t}</button>`; }).join('');
+  const karten = (a, ne) => liste(a, ne).map(o => { const t = `${zeichen(o.typ)}<div><b>${esc(o.nr)}</b><p>${esc([raumName(o.raum), 'ohne Zähler', grundText(o)].filter(Boolean).join(' · '))}</p></div>${marke(!o.ok ? 'Angefangen' : 'Büro prüft', 'warn')}`; return { typ: o.typ, fertig: o.ok, html: a.rueck ? `<div class="karte eng ampel gelb">${t}</div>` : `<button class="karte eng ampel gelb" data-t="ohneAuf" data-uid="${o.uid}">${t}</button>` }; });
   const knopf = a => a.rueck || lese(a).typ.rwm ? '' : '<button class="b zweit" data-t="ohneNeu">Messstelle ohne Zähler</button>';
   // Farbe und Zusatz in der Liste der Nutzeinheiten
   function neFarbe(a, n) { const z = liste(a, n.id).length; return z ? { klasse: 'ampel gelb', text: ' · ' + z + (z === 1 ? ' Messstelle' : ' Messstellen') + ' ohne Zähler', marke: neWert(a, n).stat === 1 ? marke('Büro prüft', 'warn') : '' } : null; }

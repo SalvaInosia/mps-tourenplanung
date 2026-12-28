@@ -104,6 +104,11 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 - **Nach AbSys geht davon noch nichts.** Die Fotos bleiben wie Unterschriften nur in unserem System. Der Block `HZT_KEY` (nur ZTA und ZTN) wird erst geschrieben, wenn in `konfig` der Schlüssel `montage_hzt_frei` steht: für den Testimport die Nummer der Testliegenschaft, danach `ja`. Klärt das Büro eine Zuordnung erst in der Freigabe, steht sie nicht in der schon erzeugten XML.
 - Regeln in `src/gruppen.js`, Seite in `src/heizraum.js`, Datenbank in `server/05-heizraum.sql`.
 
+### Darstellung
+
+- Geräteliste je Nutzeinheit nach Geräteart: Kaltwasser, Warmwasser, Heizkostenverteiler, Wärmezähler, Rauchmelder. „Fertig, nächstes Gerät“ folgt derselben Reihenfolge (`laufweg` in `src/kern.js`).
+- Hell, Dunkel oder Automatisch über das Kreis-Symbol oben rechts, je Gerät gemerkt. Farben stehen nur als Variablen am Anfang von `src/stil.css`, Symbole und Umschalter in `src/zeichen.js`.
+
 ### Messstelle ohne Zähler
 
 - Für einzelne Stellen, an denen erfasst werden muss, aber kein Gerät eingebaut werden kann. Wohnungen ohne Zugang gehören in die Abrechnung, nicht hierher.
