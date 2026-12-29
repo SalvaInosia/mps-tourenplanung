@@ -38,7 +38,7 @@ Ohne Server geht es auch: Auftrag als XML-Datei laden und den Rücklauf als ZIP 
 
 Reihenfolge einhalten, jeder Schritt lässt sich einzeln prüfen.
 
-1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) `server/04-funk.sql` (Funkschlüssel) und `server/05-heizraum.sql` (Nutzergruppen). Zuletzt `server/06-ohne-zaehler.sql` (Schätzzähler abhaken).
+1. **Datenbank:** `server/01-montage.sql` in Supabase ausführen. Es kommen nur neue Tabellen, Funktionen und ein nicht öffentlicher Foto-Speicher hinzu. Danach `server/02-heizkoerper.sql` (Heizkörper-Bibliothek), `server/03-sicherung.sql` (laufende Sicherung, gemeinsame Artikel) `server/04-funk.sql` (Funkschlüssel) und `server/05-heizraum.sql` (Nutzergruppen). Dann `server/06-ohne-zaehler.sql` (Schätzzähler abhaken) und zuletzt `server/07-nachtermin.sql` (Nachtermine).
 2. **Edge Function:** `server/montage-ausgang/index.ts` als `montage-ausgang` anlegen, `verify_jwt` aus (Schutz über denselben Schlüssel wie `absys-eingang`).
 3. **App:** Inhalt von `dist/` zusammen mit `tp-config.json` (`{ "url": …, "key": … }`, nur der öffentliche Schlüssel) als eigenes Vercel-Projekt `mps-montage` hochladen, als ganzen Ordner (vercel.com/drop). Die Büroseite ist dann `/buero` (nur Rollen `buero` und `verwalter`). Nicht in das Projekt der Tourenplanung legen: Deren nächste Veröffentlichung würde die App entfernen, und die Umleitung von `/montage/` auf `/montage` stört den Offline-Start.
 4. **Stammdaten:** Als Büro anmelden, in den Einstellungen `AbSys.XML` laden. Damit haben alle Monteure Räume, Codes und Gerätekatalog. Passwörter und Lizenzdaten der Datei werden nicht übernommen.
@@ -122,6 +122,17 @@ Büro, Reiter „Funkablesung“ (`src/ablesung.js`). Die Datei bleibt im Browse
 - Ohne passenden Artikel und bei Kältezählern wartet der Auftrag auf die Freigabe, und das Büro legt den Schätzzähler von Hand an.
 - **Warmwasser im Heizraum:** Bei der Neuaufnahme fragt die App nach dem Wärmezähler für Warmwasser, solange die zugeordneten Zähler das nicht beantworten. „Nein“ geht als Hinweis ins Büro.
 - Regeln und Seite in `src/ohne.js`, Datenbank in `server/06-ohne-zaehler.sql` (zwei Funktionen, keine Tabelle). Ohne sie geht alles außer dem Reiter „Schätzzähler“.
+
+## Nachtermin
+
+- Bleibt etwas offen, führt „Auftrag abschließen“ zum Nachtermin. Der Auftrag bleibt offen, nur fertige Nutzeinheiten gehen als Teil-Rücklauf weg. „Ganz abschließen“ muss man bewusst wählen.
+- Ein „nicht möglich“ gemeldetes Gerät mit Nachtermin steht nicht als erledigt im Rücklauf, sondern bleibt als einziges Gerät seiner Nutzeinheit im Auftrag. Beim zweiten Rücklauf derselben Nutzeinheit wartet er zuerst auf die Freigabe im Büro.
+- „Nicht angetroffen“ bleibt als Besuch vermerkt und geht mit dem späteren Rücklauf mit.
+- Freie Zeiten rechnet `src/termin.js` aus Touren, Arbeitszeiten, Sperrtagen, Feiertagen, Fahr- und Richtzeiten. Eigene Zeit: sofort fest. Zeit bei anderen: Anfrage, das Büro bestätigt. Tage mit einem unbestätigten Tourvorschlag sind nicht buchbar.
+- `server/07-nachtermin.sql` prüft beim Buchen unter Sperre noch einmal, ob die Zeit frei ist. Es ergänzt eine Tabelle und Funktionen; in der Tourenplanung werden nur Termine und Montagestand geschrieben, der Aufbau bleibt gleich.
+- „Meine Tour“ bekommt das Ergebnis automatisch: alles fertig = erledigt, sonst verschoben mit Nutzeinheit, Gerät und Grund. Ohne eindeutigen Termin wird dort nichts geändert.
+- Büro: Reiter „Nachtermine“. An Bewohner oder Hausverwaltung wird nichts verschickt.
+- Vor dem Echtbetrieb: Testimport eines Teil-Rücklaufs mit einem ausgelassenen Gerät und des zweiten Rücklaufs derselben Nutzeinheit in AbSys.
 
 ## Offen, später umsetzen
 

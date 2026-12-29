@@ -9,6 +9,7 @@ import { funkNr } from './funk.js';
 import { baueAblesung } from './ablseite.js';
 import { baueHeizraum } from './heizraum.js';
 import * as G from './gruppen.js';
+import { baueNachtermin } from './nachtermin.js';
 import { logo, zeichen, farbKnopf, starteFarbe, umschalter } from './zeichen.js';
 import { baueOhne, trageEin, fehlt as ohneFehlt } from './ohne.js';
 import { FORM, fmLesen, fmText, merkmale, fmName, bildchen } from './formen.js';
@@ -159,11 +160,11 @@ const istBuero = () => ['verwalter', 'buero'].includes(Z.ich?.rolle);
 function seiteListe() {
   const q = Z.suche.toLowerCase();
   const alle = Z.auftraege.map(a => ({ a, d: lese(a) })).filter(({ a, d }) => !q || (a.datei + ' ' + d.anlage.AL_STREET + ' ' + d.anlage.AL_ORT + ' ' + d.kopf.DESC + ' ' + d.ne.map(n => n.NU_NAME + ' ' + n.geraete.map(g => K.kurzNr(g.NR)).join(' ')).join(' ')).toLowerCase().includes(q));
-  const aktiv = alle.filter(x => !x.a.rueck).sort((x, y) => terminSort(x.d) < terminSort(y.d) ? -1 : 1), weg = alle.filter(x => x.a.rueck).sort((x, y) => y.a.rueck.zeit - x.a.rueck.zeit);
+  const wann = x => NT.vom(x.a)?.tag || terminSort(x.d), aktiv = alle.filter(x => !x.a.rueck).sort((x, y) => wann(x) < wann(y) ? -1 : 1), weg = alle.filter(x => x.a.rueck).sort((x, y) => y.a.rueck.zeit - x.a.rueck.zeit);
   const karte = ({ a, d }) => { const ne = neListe(a), fertig = ne.filter(n => neWert(a, n).stat > 0).length;
-    return `<button class="karte" data-t="auftrag" data-id="${esc(a.id)}"><div class="z1"><b>${esc(d.anlage.AL_STREET || d.kopf.DESC || d.kopf.NR)}</b>${a.rueck ? marke(a.rueck.status === 'gesendet' ? (a.rueck.server === 'pruefung' ? 'Im Büro' : a.rueck.server === 'geschrieben' ? 'In AbSys' : 'Gesendet') : a.rueck.status === 'datei' ? 'Als Datei gespeichert' : 'Wartet auf Versand', a.rueck.status === 'wartet' ? 'warn' : 'gut') : a.vomBuero ? marke('Vom Büro zurück', 'warn') : angefangen(a) ? marke('In Arbeit', 'blau') : ''}</div>
+    return `<button class="karte" data-t="auftrag" data-id="${esc(a.id)}"><div class="z1"><b>${esc(d.anlage.AL_STREET || d.kopf.DESC || d.kopf.NR)}</b>${a.rueck ? marke(a.rueck.status === 'gesendet' ? (a.rueck.server === 'pruefung' ? 'Im Büro' : a.rueck.server === 'geschrieben' ? 'In AbSys' : 'Gesendet') : a.rueck.status === 'datei' ? 'Als Datei gespeichert' : 'Wartet auf Versand', a.rueck.status === 'wartet' ? 'warn' : 'gut') : a.vomBuero ? marke('Vom Büro zurück', 'warn') : NT.kurz(a) || (angefangen(a) ? marke('In Arbeit', 'blau') : '')}</div>
       <p>${esc([d.anlage.AL_PLZ, d.anlage.AL_ORT].filter(Boolean).join(' '))}</p><p class="mut">${esc(d.typ.name)} · ${esc(d.kopf.NR)}${a.rest ? ' · Rest' : ''}</p>
-      <div class="z2"><span>${terminText(d) ? esc(terminText(d)) : 'Ohne Termin'}</span><span>${fertig} von ${ne.length} NE</span></div><div class="bal"><i style="width:${ne.length ? Math.round(fertig / ne.length * 100) : 0}%"></i></div></button>`; };
+      <div class="z2"><span>${NT.vom(a)?.tag ? 'Nachtermin' : terminText(d) ? esc(terminText(d)) : 'Ohne Termin'}</span><span>${fertig} von ${ne.length} NE</span></div><div class="bal"><i style="width:${ne.length ? Math.round(fertig / ne.length * 100) : 0}%"></i></div></button>`; };
   return `<header>${logo}<div class="kt"><h1>Messpilot</h1><p>${Z.ich ? esc(Z.ich.name || '') : S.verbunden() ? 'Nicht angemeldet' : 'Ohne Server'}${Z.einst.monteurNr ? ' · Monteur ' + esc(Z.einst.monteurNr) : ''}</p></div><button class="rund halb${Z.laedt ? ' dreht' : ''}" data-t="holen" ${Z.laedt ? 'disabled' : ''} aria-label="${Z.laedt ? 'Lädt' : 'Aktualisieren'}" title="Aktualisieren"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg></button><button class="rund halb" data-t="einst" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>${farbKnopf}</header>${istBuero() ? umschalter('montage', Z.wartend) : ''}
   <main>${!Z.stamm || Z.stamm.beispiel ? `<div class="tipp warn"><b>Gerätekatalog fehlt.</b> Ohne Stammdaten gibt es keine Räume, Codes und Gerätetypen. <button class="link" data-t="einst">Jetzt laden</button></div>` : ''}${!Z.einst.monteurNr ? `<div class="tipp warn"><b>Monteur-Nummer fehlt.</b> Sie wird für den Rücklauf an AbSys gebraucht. <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${Z.auftraege.length > 3 ? `<input class="suche" data-suche placeholder="Adresse, Auftrag, Name oder Gerätenummer" value="${esc(Z.suche)}">` : ''}
@@ -179,6 +180,7 @@ function seiteAuftrag() {
   const ne = neListe(a).filter(n => !q || (n.id + ' ' + neWert(a, n).name + ' ' + neWert(a, n).lage + ' ' + n.geraete.map(g => K.kurzNr(g.NR)).join(' ')).toLowerCase().includes(q));
   return kopf(l.AL_STREET || d.kopf.NR, d.typ.name + ' · ' + d.kopf.NR) + `<main>${a.rueck ? rueckInfo(a) : a.vomBuero ? `<div class="tipp schlecht"><b>Vom Büro zurückgegeben:</b> ${esc(a.vomBuero)}</div>` : ''}
   ${a.konflikt && !a.rueck ? `<div class="tipp warn"><b>Auf einem anderen Handy wurde weitergearbeitet</b> (${esc(uhrzeit(a.konflikt.am))}). Welcher Stand soll gelten? Der andere wird ersetzt.<div class="reihe"><button class="b sm" data-t="standAnderes">Stand vom anderen Handy</button><button class="b zweit sm" data-t="standHier">Stand auf diesem Handy</button></div></div>` : ''}<p id="sich" class="mut">${sichText(a)}</p>
+  ${NT.kasten(a)}
   ${HZR.karte(a)}
   <details class="block" ${angefangen(a) ? '' : 'open'}><summary>Auftragsdaten</summary><dl>${zeile('Adresse', adr && `<a href="https://maps.google.com/?q=${encodeURIComponent(adr)}" target="_blank" rel="noopener">${esc(adr)}</a>`)}${zeile('Termin', esc(terminText(d)))}${zeile('Auftrag', esc(d.kopf.DESC))}${zeile('Arbeiten', esc(d.kopf.ARBEIT))}${zeile('Hinweis', esc(l.AL_REMARK_AUFTR))}${zeile('Hausmeister', [esc(l.AL_HM_NAME), tel(l.AL_HM_TELE)].filter(Boolean).join(', '))}${zeile('Verwaltung', [esc(d.hv.HV_NAME), tel(d.hv.HV_TELEFON)].filter(Boolean).join(', '))}${zeile('Bearbeiter', [esc(d.kopf.SB_NAME), tel(d.kopf.SB_TELE)].filter(Boolean).join(', '))}</dl>
   ${d.material.length ? `<h3>Material</h3><ul class="mat">${d.material.map(m => `<li><b>${esc(m.ZA_ANZ)} ×</b> ${esc(m.ZE_HERSTZ || m.ZA_DESC)}</li>`).join('')}</ul>` : ''}</details>
@@ -433,8 +435,10 @@ const pruefHtml = p => (p.buero.length ? `<div class="tipp"><b>Geht zur Freigabe
 // ───────────────────────── Seite: Abschluss ─────────────────────────
 const w0 = (a, n) => neWert(a, n).stat;
 const hzrPruefe = (a, ids, teil) => { if (!G.dabei(lese(a), a.erf, ids, teil)) return { fehler: [], buero: [] }; const r = G.abschluss(lese(a), a.erf, HZR.vor(a)); return { fehler: r.fehler, buero: r.buero.map(x => ({ ne: '', ...x })) }; };
-function abschlussLage(a) {
-  if (!a.rueck) trageEin(a.erf, Z.stamm?.geraete);
+// ntWahl: Nutzeinheiten, die einen Nachtermin bekommen. Geprüft wird dann nur, was jetzt wirklich gesendet wird.
+const ntTeile = (a, wahl) => K.teileFuerNachtermin({ ...lese(a), ne: neListe(a) }, a.erf, wahl);
+function abschlussLage(a, ntWahl) {
+  if (!a.rueck) trageEin(a.erf, Z.stamm?.geraete); if (ntWahl) a = { ...a, erf: ntTeile(a, ntWahl).jetzt };
   const d = lese(a), f = a.konflikt ? ['Auf einem anderen Handy wurde weitergearbeitet. Bitte zuerst im Auftrag wählen, welcher Stand gilt.'] : [], h = [], ne = neListe(a);
   for (const n of ne) {
     const e = a.erf.ne[n.id], w = neWert(a, n);
@@ -446,21 +450,22 @@ function abschlussLage(a) {
   }
   if (!a.teilFix) for (const g of a.erf.gtw || []) { const p = K.pruefeGtw(d, a.erf, g); if (!g.ok || p.fehler.length) f.push('Gateway ' + (g.nr || 'ohne Nummer') + ': ' + (p.fehler[0] || 'noch nicht als fertig bestätigt.')); }
   // Beim Teilabschluss geht der Heizraum mit der Allgemeineinheit, sonst mit dem letzten Teil
-  const hz = hzrPruefe(a, ne.filter(n => w0(a, n) > 0).map(n => n.id), !!a.teilFix || !!hier().teil); f.push(...hz.fehler);
+  const hz = hzrPruefe(a, ne.filter(n => w0(a, n) > 0).map(n => n.id), !!a.teilFix || !!ntWahl || !!hier().teil); f.push(...hz.fehler);
   return { ne, fertig: ne.filter(n => neWert(a, n).stat > 0), offen: ne.filter(n => !neWert(a, n).stat), f, h, b: [...K.pruefeAuftrag(d, a.erf, null, !!a.teilFix), ...hz.buero] };
 }
 function seiteAbschluss() {
-  const a = auftrag(), l = abschlussLage(a), teil = hier().teil, d = lese(a), zahl = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, neu: 0 };
+  const a = auftrag(), kann = NT.moeglich(a), teil = kann && hier().teil == null ? 'nt' : hier().teil, nt = teil === 'nt', l = abschlussLage(a, nt ? NT.stellen(a).map(x => x.ne) : null), d = lese(a), zahl = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, neu: 0 };
   Object.values(a.erf.ne).forEach(n => n.geraete.forEach(g => { if (g.art === 'neu' || g.art === 'rwm') zahl.neu++; else if (zahl[g.status] != null) zahl[g.status]++; }));
   const fehltNr = !Z.einst.monteurNr && !a.demo;
   return kopf('Auftrag abschließen', d.kopf.NR) + `<main><section class="block"><h2>Zusammenfassung</h2><dl class="zahlen"><dt>Nutzeinheiten fertig</dt><dd>${l.fertig.length} von ${l.ne.length}</dd>${Object.entries({ 1: 'Geräte getauscht', 2: 'Nur ausgebaut', 3: 'Nur eingebaut', 4: 'Nur erfasst', 5: 'Nicht möglich', neu: 'Zusätzlich eingebaut' }).filter(([k]) => zahl[k]).map(([k, t]) => `<dt>${t}</dt><dd>${zahl[k]}</dd>`).join('')}</dl></section>
   ${l.f.length ? `<div class="tipp schlecht"><b>Vor dem Abschluss ergänzen</b><ul>${l.f.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}${l.b.length ? `<div class="tipp"><b>Geht zuerst zur Freigabe ins Büro</b><ul>${l.b.map(x => `<li>${x.ne ? `NE ${esc(x.ne)}${x.nr ? ', ' + esc(x.nr) : ''}: ` : ''}${esc(x.text)}</li>`).join('')}</ul></div>` : ''}${l.h.length ? `<details class="tipp warn"><summary><b>${l.h.length === 1 ? '1 Hinweis' : l.h.length + ' Hinweise'}</b></summary><ul>${l.h.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
   ${gtwOffen(a) && !teil ? '<div class="tipp warn"><b>Gateway noch nicht erfasst.</b> Es steht in der Materialliste. Wurde es eingebaut, bitte im Auftrag unter „Gateway“ eintragen.</div>' : ''}${gtwZahl(a) && teil ? '<div class="tipp">Das Gateway wird mit dem letzten Teil des Auftrags gesendet.</div>' : ''}
-  ${l.offen.length ? `<div class="tipp warn"><b>${l.offen.length} Nutzeinheit${l.offen.length > 1 ? 'en' : ''} noch offen:</b> ${l.offen.slice(0, 12).map(n => esc(n.id)).join(', ')}${l.offen.length > 12 ? ' …' : ''}</div>` : ''}
-  ${l.offen.length && l.fertig.length ? wahl('teil', 'Was soll gesendet werden?', teil ? 1 : 0, [[1, 'Nur bearbeitete Nutzeinheiten (auch Nachtermine), offene bleiben auf dem Gerät'], [0, 'Den ganzen Auftrag, auch mit offenen Nutzeinheiten']]) : ''}
+  ${l.offen.length && !nt ? `<div class="tipp warn"><b>${l.offen.length} Nutzeinheit${l.offen.length > 1 ? 'en' : ''} noch offen:</b> ${l.offen.slice(0, 12).map(n => esc(n.id)).join(', ')}${l.offen.length > 12 ? ' …' : ''}</div>` : ''}
+  ${kann || l.offen.length && l.fertig.length ? wahl('teil', 'Wie geht es weiter?', nt ? 'nt' : teil ? 1 : 0, [...(kann ? [['nt', 'Nachtermin für das, was offen ist. Der Auftrag bleibt offen.']] : []), ...(l.offen.length && l.fertig.length || nt && NT.stellen(a).some(x => x.art === 'offen') && l.fertig.length ? [[1, 'Ich arbeite hier noch weiter. Nur Fertiges senden.']] : []), [0, 'Ganz abschließen, auch mit offenen Geräten']]) : ''}
+  ${nt ? `<h2 class="schritt">Noch offen</h2>${NT.uebersicht(a)}` : ''}
   ${fehltNr ? `<div class="tipp schlecht"><b>Monteur-Nummer fehlt.</b> <button class="link" data-t="einst">Eintragen</button></div>` : ''}
   ${a.demo ? '<div class="tipp">Das ist ein Beispielauftrag. Er wird nicht gesendet, die Rücklauf-Datei können Sie ansehen und speichern.</div>' : !Z.ich ? '<div class="tipp">Ohne Anmeldung wird der Rücklauf als ZIP-Datei mit XML und Fotos gespeichert.</div>' : ''}</main>
-  <footer><button class="b" data-t="senden" ${l.f.length || fehltNr ? 'disabled' : ''}>${Z.ich && !a.demo ? 'Abschließen und senden' : 'Abschließen'}</button></footer>`;
+  <footer>${nt ? `<button class="b" data-t="ntSuche" ${l.f.length || fehltNr ? 'disabled' : ''}>Weiter zum Nachtermin</button></footer>` : `<button class="b" data-t="senden" ${l.f.length || fehltNr ? 'disabled' : ''}>${Z.ich && !a.demo ? 'Abschließen und senden' : 'Abschließen'}</button></footer>`}`;
 }
 
 // ───────────────────────── Seite: Einstellungen ─────────────────────────
@@ -490,7 +495,9 @@ const ABL = baueAblesung({ Z, esc, melde, gehe, kopf, male: () => male(), hier, 
 } });
 
 // ───────────────────────── Zeichnen ─────────────────────────
-const SEITEN = { ...FUNK.seiten, ...ABL.seiten, ...HZR.seiten, ...OHNE.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
+const NT = baueNachtermin({ Z, esc, melde, gehe, zurueck: () => zurueck(), kopf, hier, lese, auftrag, merke, neuMalen: () => neuMalen(), feld, marke, raumName, neWert, neListe, abschliessen: w => schliesseAb(w),
+  pruefe: async (a, wahl) => { const f = abschlussLage(a, wahl).f; if (!f.length && a.fotosOffen && await fotosHolen(a)) f.push('Es sind noch nicht alle Fotos aus der Sicherung auf diesem Handy. Bitte mit Netz noch einmal versuchen.'); return f; } });
+const SEITEN = { ...NT.seiten, ...FUNK.seiten, ...ABL.seiten, ...HZR.seiten, ...OHNE.seiten, liste: seiteListe, auftrag: seiteAuftrag, ne: seiteNe, geraet: seiteGeraet, gtw: seiteGtw, artikel: seiteArtikel, abschluss: seiteAbschluss, einst: seiteEinst };
 const bildUrl = new Map();
 function male() {
   const h = hier();
@@ -498,7 +505,7 @@ function male() {
   if (['geraet', 'gtw'].includes(hier().s) && !ger()) { Z.weg.pop(); }
   $('#app').innerHTML = SEITEN[hier().s](); $('#app').dataset.seite = hier().s; bilder(); fuss();
 }
-function neuMalen() { const y = scrollY; male(); scrollTo(0, y); }
+function neuMalen() { const y = scrollY, x = $('.tage')?.scrollLeft; male(); scrollTo(0, y); if (x && $('.tage')) $('.tage').scrollLeft = x; }
 async function bilder(w = document) { for (const i of w.querySelectorAll('img[data-foto]')) { const f = i.dataset.foto; if (!bildUrl.has(f)) { const x = await DB.foto(f); if (x) bildUrl.set(f, URL.createObjectURL(x.blob)); } if (bildUrl.has(f)) i.src = bildUrl.get(f); else i.alt = 'Foto fehlt'; } }
 
 const hol = (o, p) => p ? p.split('.').reduce((x, k) => x?.[k], o) : o;
@@ -533,11 +540,12 @@ function uebernimm(t, fertig) {
   const s = hier().s, f = t.dataset.f; let v = t.type === 'checkbox' ? (t.checked ? '1' : '') : t.value;
   if (t.type === 'date') v = K.isoDatum(v);
   if (s === 'einst') { if (f === 'monteurNr') { Z.einst.monteurNr = v.replace(/\D/g, ''); DB.setzeWert('einst', Z.einst); if (fertig && Z.ich) holen(); } return; }
-  if (s === 'abschluss') { hier().teil = v === '1'; return neuMalen(); }
+  if (s === 'abschluss') { hier().teil = v === 'nt' ? 'nt' : v === '1'; return neuMalen(); }
   const a = auftrag();
   if (s === 'auftrag') { a.erf.memo = v; return merke(a); }
   if (s === 'ne') { const e = erfNe(a, hier().ne); e[f] = v; e.datum = K.datumZeit(new Date()); e.stat ??= 0; e.code ??= ''; e.memo ??= ''; return merke(a); }
   if (s === 'hzr') return HZR.eingabe(f, v, fertig, ['text', 'tel', 'textarea'].includes(t.type));
+  if (s === 'ntsuche' || s === 'ntpruefe') return NT.eingabe(f, v);
   if (s === 'ohne') return OHNE.eingabe(f, v, fertig, t.type === 'text');
   if (s === 'gtw') {
     const g = ger();
@@ -706,6 +714,7 @@ async function holen(leise) {
       const zurueckgeholt = await sicherungAbgleich().catch(() => 0); if (zurueckgeholt) wieder = true; sichereAlle();
       await artAbgleich().catch(() => {});
       await gruppenHolen().catch(() => {});
+      await NT.abgleich().catch(() => {});
       await FUNK.auffrischen().catch(() => {});
     }
     if (probleme.length) melde(probleme.join(' '), 'schlecht'); else if (wieder) melde('Angefangene Arbeit aus der Sicherung geladen.', 'gut'); else if (!leise) melde(neu ? neu + (neu === 1 ? ' neuer Auftrag.' : ' neue Aufträge.') : 'Alles aktuell.', 'gut');
@@ -717,12 +726,18 @@ async function gruppenHolen() {
   const anl = [...new Set(Z.auftraege.filter(a => !a.demo && !a.rueck && anlageNr(a) !== a.id).map(anlageNr))]; if (!anl.length) return; const x = await S.gruppen(anl); if (!Array.isArray(x?.gruppen)) return;
   const l = Object.fromEntries(anl.map(n => [n, { ...(x.heizung.find(h => h.a === n) || {}), gruppen: x.gruppen.filter(g => g.a === n) }])); Z.gruppen = { ...Z.gruppen, ...l, '': { hzt: x.hzt || '' } }; await DB.setzeWert('gruppen', Z.gruppen); if (hier().s === 'auftrag') neuMalen();
 }
-async function schliesseAb() {
-  const a = auftrag(), l = abschlussLage(a); if (l.f.length) return neuMalen();
+async function schliesseAb(ntWahl) {
+  const a = auftrag(), l = abschlussLage(a, ntWahl); if (l.f.length) return neuMalen();
   if (a.fotosOffen) { const n = await fotosHolen(a); if (n) throw new Error((n === 1 ? '1 Foto' : n + ' Fotos') + ' aus der Sicherung sind noch nicht auf diesem Handy. Bitte mit Netz noch einmal versuchen.'); }
-  const teil = !a.teilFix && !!hier().teil && l.offen.length > 0 && l.fertig.length > 0, jetzt = new Date();
+  const nt = ntWahl && ntTeile(a, ntWahl), ganz = a.erf, jetzt = new Date();
+  // Nichts Fertiges dabei: es gibt noch keinen Rückläufer, nur die Nutzeinheiten gehen auf „offen“
+  if (nt && !l.fertig.length) { a.erf = { ...nt.rest, memo: ganz.memo, ...(ganz.hzr && { hzr: ganz.hzr }) }; await merke(a, true); Z.weg = [{ s: 'liste' }, { s: 'auftrag', a: a.id }]; male(); return scrollTo(0, 0); }
+  const teil = !!nt || !a.teilFix && !!hier().teil && l.offen.length > 0 && l.fertig.length > 0, fertigIds = l.fertig.map(n => n.id); if (nt) a.erf = nt.jetzt;
+  try { return await schliesseTeil(a, l, teil, nt, ganz, fertigIds, jetzt); } catch (e) { if (nt && a.erf === nt.jetzt) a.erf = ganz; throw e; }
+}
+async function schliesseTeil(a, l, teil, nt, ganz, fertigIds, jetzt) {
   const r = K.erzeugeRuecklauf(a.xml, a.erf, { mitaNr: Z.einst.monteurNr || (a.demo ? '99' : ''), jetzt, datei: a.datei, teil: teil || !!a.teilFix });
-  const ids = teil ? l.fertig.map(n => n.id) : Object.keys(a.erf.ne), erfTeil = { memo: a.erf.memo, ne: Object.fromEntries(ids.filter(n => a.erf.ne[n]).map(n => [n, structuredClone(a.erf.ne[n])])), gtw: teil || a.teilFix ? [] : structuredClone(a.erf.gtw || []) };
+  const ids = teil ? fertigIds : Object.keys(a.erf.ne), erfTeil = { memo: a.erf.memo, ne: Object.fromEntries(ids.filter(n => a.erf.ne[n]).map(n => [n, structuredClone(a.erf.ne[n])])), gtw: teil || a.teilFix ? [] : structuredClone(a.erf.gtw || []) };
   const mitHzr = G.dabei(lese(a), a.erf, ids, teil || !!a.teilFix) && !!a.erf.hzr && !a.erf.hzr.weg, vor = HZR.vor(a); if (mitHzr) { erfTeil.hzr = structuredClone(G.fest(lese(a), a.erf, vor)); if (['2', '9'].includes(lese(a).kopf.TYP) && G.hztFrei(Z.gruppen['']?.hzt, erfTeil.hzr.anlage)) r.xml = G.setzeHzt(r.xml, G.hztFelder(lese(a), a.erf, vor)); }
   const unterschriften = []; for (const n of ids) { const x = a.erf.ne[n]?.sig; if (x?.f && await DB.foto(x.f)) unterschriften.push({ ne: n, name: x.name, d: x.d, f: x.f }); }
   const rueck = { ...r, fotos: K.fotosImXml(r.xml).filter(f => f.startsWith(K.basisName(a.datei) + '-')), teil: teil || !!a.teilFix, erf: erfTeil, pruefung: [...K.pruefeAuftrag(lese(a), a.erf, ids, teil || !!a.teilFix), ...hzrPruefe(a, ids, teil || !!a.teilFix).buero], unterschriften, zeit: +jetzt, status: 'wartet', mitaNr: Z.einst.monteurNr, serverId: a.serverId, gesichert: a.sich?.hoch || [] };
@@ -732,8 +747,8 @@ async function schliesseAb() {
   if (mitHzr) for (const x of [...(erfTeil.hzr.fotos || []), ...(erfTeil.hzr.tuer || [])]) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Heizraum', d: x.d, f: x.f });
   for (const n of Object.values(erfTeil.ne)) for (const x of (n.ohne || []).flatMap(o => o.fotos)) if (x?.f && !da.includes(x.f) && await DB.foto(x.f)) unterschriften.push({ ne: '', name: 'Messstelle ohne Zähler', d: x.d, f: x.f });
   if (teil) {
-    const rest = K.restAuftrag(a.xml, a.erf); rueck.rest = rest.xml;
-    const erf = K.leer(); erf.gtw = a.erf.gtw || []; if (mitHzr) erf.hzr = { weg: true }; else if (a.erf.hzr) erf.hzr = a.erf.hzr; for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
+    const rest = K.restAuftrag(a.xml, a.erf, nt?.zurueck); rueck.rest = rest.xml;
+    const erf = K.leer(); erf.gtw = a.erf.gtw || []; if (mitHzr) erf.hzr = { weg: true }; else if (a.erf.hzr) erf.hzr = a.erf.hzr; if (nt) erf.ne = nt.rest.ne; else for (const n of l.offen) if (a.erf.ne[n.id]) erf.ne[n.id] = a.erf.ne[n.id];
     const fertig = { ...a, id: r.datei, rueck }; for (const k of ['vomBuero', 'sich', 'konflikt', 'zwang']) delete fertig[k]; await DB.speichereAuftrag(fertig);
     for (const f of [...rueck.fotos, ...unterschriften.map(u => u.f)]) { const x = await DB.foto(f); await DB.speichereFoto({ ...x, auftrag: fertig.id }); }
     Z.auftraege.push(fertig); Object.assign(a, { xml: rest.xml, erf, rest: true });
@@ -779,7 +794,7 @@ const frage = (t, ja, f) => { blatt(`<h2>${esc(t)}</h2><div class="reihe zwei"><
 
 // ───────────────────────── Tasten ─────────────────────────
 const TUN = {
-  ...FUNK.tun, ...ABL.tun, ...HZR.tun, ...OHNE.tun,
+  ...NT.tun, ...FUNK.tun, ...ABL.tun, ...HZR.tun, ...OHNE.tun,
   zurueck, blattZu, ja: () => { blattZu(); return frage.f?.(); },
   einst: () => gehe({ s: 'einst' }), holen: () => holen(),
   demo: async () => { if (!Z.stamm) Z.stamm = DEMO_STAMM; nimmAuftrag(DEMO_HEIZRAUM, 'ZTA-A-2026-9001.XML', { demo: true, ersetzen: true }); Z.gruppen[anlageNr(Z.auftraege.at(-1))] = DEMO_GRUPPEN; DB.setzeWert('gruppen', Z.gruppen); male(); },
@@ -916,7 +931,7 @@ const TUN = {
     const a = auftrag(), nr = hier().ne, e = erfNe(a, nr), blob = await new Promise(ok => $('#sig').toBlob(ok, 'image/jpeg', 0.8)), f = K.basisName(a.datei) + '-SIG-' + nr + '-' + Date.now() + '.jpg';
     await DB.speichereFoto({ f, auftrag: a.id, blob }); if (e.sig?.f) await DB.loescheFoto(e.sig.f); e.sig = { f, d: K.datumZeit(new Date()), name: neWert(a, neListe(a).find(n => n.id === nr)).name }; await merke(a, true); blattZu(); neuMalen();
   },
-  abschluss: () => { const l = abschlussLage(auftrag()); gehe({ s: 'abschluss', a: hier().a, teil: !auftrag().teilFix && l.offen.length > 0 && l.fertig.length > 0 }); },
+  abschluss: () => { const a = auftrag(), l = abschlussLage(a); gehe({ s: 'abschluss', a: a.id, teil: NT.moeglich(a) ? 'nt' : !auftrag().teilFix && l.offen.length > 0 && l.fertig.length > 0 }); },
   senden: async t => { const a = auftrag(), l = abschlussLage(a); t.disabled = true; const los = () => schliesseAb().catch(e => { melde('Abschluss nicht möglich: ' + e.message, 'schlecht'); neuMalen(); }); if (l.offen.length && !hier().teil) { t.disabled = false; return frage((gtwOffen(a) ? 'Das geplante Gateway ist nicht erfasst. ' : '') + l.offen.length + ' Nutzeinheiten sind noch offen. Den ganzen Auftrag trotzdem abschließen?', 'Abschließen', los); } if (gtwOffen(a) && !hier().teil) { t.disabled = false; return frage('In der Materialliste steht ein Gateway, erfasst ist keins. Trotzdem abschließen?', 'Ohne Gateway abschließen', los); } await los(); },
   standHier: () => { const a = auftrag(); delete a.konflikt; a.zwang = true; merke(a, true); neuMalen(); },
   standAnderes: () => frage('Eingaben auf diesem Handy durch den Stand vom anderen Handy ersetzen?', 'Ersetzen', async () => { const a = auftrag(); if (!await uebernimmSicherung(a, a.id)) throw new Error('Der andere Stand ist nicht mehr da.'); neuMalen(); fotosHolen(a).then(() => { if (hier().a === a.id) neuMalen(); }); melde('Stand übernommen.', 'gut'); }),
@@ -953,7 +968,7 @@ document.addEventListener('click', ev => { const t = ev.target.closest('[data-t]
 
 // ───────────────────────── Start ─────────────────────────
 (async () => {
-  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel, Z.artOffen, Z.geraet, Z.gruppen] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {}), DB.wert('artOffen'), DB.wert('geraet'), DB.wert('gruppen').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
+  try { [Z.auftraege, Z.stamm, Z.ich, Z.zuletzt, Z.produkt, Z.hkBib, Z.artikel, Z.artOffen, Z.geraet, Z.gruppen, Z.nachtermine] = await Promise.all([DB.alleAuftraege(), DB.wert('stamm'), DB.wert('ich'), DB.wert('zuletzt').then(x => x || []), DB.wert('produkt').then(x => x || {}), DB.wert('hkBib'), DB.wert('artikel').then(x => x || {}), DB.wert('artOffen'), DB.wert('geraet'), DB.wert('gruppen').then(x => x || {}), DB.wert('nachtermine').then(x => x || {})]); Z.einst = await DB.wert('einst') || Z.einst; }
   catch { $('#app').innerHTML = '<main><div class="tipp schlecht"><b>Dieser Browser kann keine Daten auf dem Gerät speichern.</b> Bitte kein privates Fenster verwenden.</div></main>'; return; }
   for (const a of [...Z.auftraege]) { if (a.rueck) delete a.rueck.laeuft; try { lese(a); } catch { Z.auftraege = Z.auftraege.filter(x => x !== a); } }
   if (!Z.geraet) { Z.geraet = (uid() + uid()).replace(/[^a-z0-9]/g, ''); DB.setzeWert('geraet', Z.geraet); }

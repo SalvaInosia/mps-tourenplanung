@@ -434,12 +434,40 @@ export function erzeugeRuecklauf(exportXml, erf, { mitaNr, jetzt = new Date(), d
   return { datei: (datei ? basisName(datei) : (TYPEN[typ].kurz + '-' + text(a, 'NR'))) + '_' + dateistempel(jetzt) + '.XML', xml: xmlSchreiben(w) };
 }
 
-// Nach einem Teilabschluss: Auftrag nur noch mit den offenen Nutzeinheiten
-export function restAuftrag(exportXml, erf) {
-  const w = xmlLesen(exportXml);
-  w.c = w.c.filter(x => typeof x !== 'object' || x.t !== 'AA_NE' || !(+(erf.ne?.[x.a.ID]?.stat || 0) > 0));
+// Nach einem Teilabschluss: Auftrag nur noch mit den offenen Nutzeinheiten.
+// zurueck: { NE: [Geräte-IDs] } – aus fertigen Nutzeinheiten bleiben diese Geräte für den Nachtermin im Auftrag
+export function restAuftrag(exportXml, erf, zurueck = {}) {
+  const w = xmlLesen(exportXml), istGer = x => x.t === 'AA_METER' || x.t === 'AA_RWM';
+  w.c = w.c.filter(x => typeof x !== 'object' || x.t !== 'AA_NE' || zurueck[x.a.ID] || !(+(erf.ne?.[x.a.ID]?.stat || 0) > 0));
+  for (const k of kinder(w, 'AA_NE')) if (zurueck[k.a.ID]) k.c = k.c.filter(x => typeof x !== 'object' || !istGer(x) || zurueck[k.a.ID].includes(x.a.ID));
   setze(kind(w, 'AA_AUFTRAG'), 'MITA_STATUS', '1');
   return { xml: xmlSchreiben(w), offen: kinder(w, 'AA_NE').length };
+}
+// Was ist nach dem Besuch noch zu tun? Je Nutzeinheit die offenen Geräte mit Grund.
+// art: 'offen' (nichts erfasst) · 'weg' (niemand angetroffen) · 'teil' (einzelne Geräte nicht möglich)
+export function offeneStellen(auftrag, erf) {
+  const r = [];
+  for (const n of auftrag.ne) {
+    const e = erf.ne?.[n.id], stat = +(e?.datum ? e.stat ?? 0 : n.MITA_STAT || 0), da = n.geraete.filter(g => !(+g.STATUS > 0)), von = g => (e?.geraete || []).find(x => x.art === 'bestand' && x.id === g.id);
+    const l = da.filter(g => { const x = von(g); return stat === 1 ? x && +x.status === 5 : stat === 2 || stat === 0 ? !(x?.ok && +x.status !== 5) : false; }); if (!l.length) continue;
+    r.push({ ne: n.id, art: stat === 1 ? 'teil' : stat === 2 ? 'weg' : 'offen', geraete: l.map(g => { const x = von(g); return { id: g.id, typ: String(g.TYP), raum: x?.raum ?? g.RAUM, grund: x && +x.status === 5 ? [x.warum, (x.memo || '').trim()].filter(Boolean).join(': ') : stat === 2 ? 'Niemand angetroffen' : 'Noch nicht bearbeitet' }; }) });
+  }
+  return r;
+}
+// Eingaben aufteilen: jetzt melden und für den Nachtermin behalten. wahl = Nummern der Nutzeinheiten, die einen Nachtermin bekommen.
+export function teileFuerNachtermin(auftrag, erf, wahl) {
+  const jetzt = structuredClone(erf), rest = { ...leer(), ne: {}, gtw: structuredClone(erf.gtw || []) }, zurueck = {};
+  for (const s of offeneStellen(auftrag, erf)) {
+    const e = jetzt.ne[s.ne]; if (s.art === 'offen') { if (e) { rest.ne[s.ne] = e; delete jetzt.ne[s.ne]; } continue; }
+    if (!wahl.includes(s.ne)) continue; const kopf = Object.fromEntries(['name', 'lage', 'tele', 'nutzerOk', 'tm'].filter(k => e[k] != null).map(k => [k, structuredClone(e[k])]));
+    // Niemand da: Der Besuch bleibt vermerkt und geht mit dem letzten Rückläufer mit
+    if (s.art === 'weg') { rest.ne[s.ne] = { ...e, stat: 0, code: e.code === 'N001' ? '' : e.code, memo: '' }; delete jetzt.ne[s.ne]; continue; }
+    const ids = s.geraete.map(g => g.id); zurueck[s.ne] = ids; delete kopf.tm; rest.ne[s.ne] = { ...kopf, geraete: [] };
+    e.geraete = e.geraete.filter(g => !(g.art === 'bestand' && ids.includes(g.id)));
+    // Nur „nicht möglich“ gemeldet und sonst nichts: für AbSys gibt es hier noch nichts zu melden
+    if (!e.geraete.length && !e.ohne?.length) { delete jetzt.ne[s.ne]; delete zurueck[s.ne]; }
+  }
+  return { jetzt, rest, zurueck };
 }
 
 // Alle Fotos, die im Rücklauf stehen (nur diese werden übertragen)

@@ -108,3 +108,8 @@ export async function fotoLinks(datei, fotos) {
 export const altListe = () => rpc('montage_alt_liste', {});
 export const altEingelesen = id => rpc('montage_alt_eingelesen', { p_id: id });
 export const entscheide = (id, was, notiz) => rpc('montage_entscheiden', { p_id: id, p_was: was, p_notiz: notiz || '' });
+// Nachtermine
+export const terminLage = (nr, auftragId) => rpc('montage_termin_lage', { p_monteur: nr, p_auftrag_id: auftragId });
+export const nachterminBuchen = x => rpc('montage_nachtermin_buchen', { p_monteur: x.nr, p_auftrag_id: x.auftragId, p_schluessel: x.key, p_ressource: x.wer, p_tag: x.tag, p_von: x.von, p_bis: x.bis, p_offen: x.offen, p_informieren: x.informieren, p_mitbringen: x.mit, p_ergebnis: x.ergebnis });
+export const nachtermine = nr => rpc('montage_nachtermine', { p_monteur: nr });
+export const nachterminEntscheiden = (id, was) => rpc('montage_nachtermin_entscheiden', { p_id: id, p_was: was });
