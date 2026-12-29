@@ -34,3 +34,10 @@ test('Schlüsselliste als CSV', () => {
   assert.deepEqual(r.gut, [{ h: 'QDS', nr: '12345678', k: T.KEY }, { h: 'WEH', nr: '00004711', k: T.FALSCH }, { h: 'WEH', nr: '', k: T.KEY }]); assert.deepEqual(r.schlecht.map(x => x.zeile), [5, 6, 7]); assert.doesNotMatch(JSON.stringify(r.schlecht), /0102|FFFF/);
   const o = csv(`12345678,${T.KEY}\n87654321,${T.FALSCH}`); assert.deepEqual(werteAus(o, rateSpalten(o), 'EFE').gut.map(x => [x.h, x.nr]), [['EFE', '12345678'], ['EFE', '87654321']]); assert.equal(herstAus('Müller electronic'), 'MEH');
 });
+
+test('Empfänger MBWBLUE: Befehle aus dem Handbuch, zerstückelte und gestörte Antworten', async () => {
+  const M = await import('../src/mbw.js'), T = await import('./telegramm.mjs'), hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join(' ').toUpperCase();
+  assert.deepEqual([0x09, 0x10, 0x40].map(c => hex(M.befehl(c))), ['01 FE 06 09 3F DE', '01 FE 06 10 45 09', '01 FE 06 40 E9 C0']);
+  const lese = tel => M.befehl(0x10, Array.from({ length: 249 }, (_, i) => [tel.length + 8, 0, 0, 0, 0, 0, 0xff, 55, ...tel][i] ?? 0xaa)), q = [...T.qundis()], soll = [...new F.Sammler().gib(Uint8Array.from(T.formatA(q)))[0]];
+  for (const [form, s] of [[q, q], [T.formatA(q), soll]]) for (const st of [1, 50, 999]) { const a = new M.Antworten(), alles = [1, 0xfe, 9, ...lese(form), 7, 1, ...M.befehl(0x10, Array(249).fill(0xff)), ...lese(form)], r = []; for (let i = 0; i < alles.length; i += st) r.push(...a.gib(Uint8Array.from(alles.slice(i, i + st)))); assert.deepEqual(r.map(x => { const t = M.telegramm(x); return t && [...t.t]; }), [s, null, s], 'Stück ' + st); }
+});

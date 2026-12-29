@@ -51,6 +51,8 @@ function rahmen(b, i) {
   if (!CIS.has(b[i + 10]) && !(bekannt(herstCode(b[i + 2] | b[i + 3] << 8)) && b[i + 10] >= 0xa0 && b[i + 10] <= 0xb7)) return null;
   return ende > b.length ? 'mehr' : { t: b.slice(i, ende), n: L + 1, crc: false };
 }
+// Anfang und Ende sind bekannt (Empfänger mit eigenem Protokoll): auch ohne Prüfsumme und mit fremder Kennung gültig
+export function rahmenFest(b) { const r = rahmen(b, 0); return r && r !== 'mehr' ? r.t : b.length >= 12 && kopfOk(b, 0) && b.length >= b[0] + 1 ? b.slice(0, b[0] + 1) : null; }
 // Zerlegt den Datenstrom eines Empfängers, dessen Rahmen wir nicht kennen: binär, SLIP oder Text in Hex
 export class Sammler {
   constructor() { this.b = new Uint8Array(0); }

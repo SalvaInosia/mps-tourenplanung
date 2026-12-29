@@ -1,11 +1,12 @@
 // Testseite „Funk mithören“: verbindet sich mit einem Empfänger (Bluetooth oder USB über Web Serial) und zeigt, was ankommt.
 // Sie ändert nichts an Aufträgen. Gehörtes bleibt nur im Arbeitsspeicher, bis die Seite neu geladen wird.
 import * as F from './funk.js';
+import * as M from './mbw.js';
 import * as FK from './schluessel.js';
 import * as DB from './speicher.js';
 import * as S from './server.js';
 export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
-  const X = { port: null, leser: null, stand: '', bytes: 0, seit: 0, tel: 0, roh: [], rohN: 0, geraete: new Map(), bund: { master: [], geraet: [] }, gefragt: new Set(), fehlt: new Set(), filter: 'alle', liste: null, baud: 57600 };
+  const X = { port: null, leser: null, stand: '', bytes: 0, seit: 0, tel: 0, roh: [], rohN: 0, geraete: new Map(), bund: { master: [], geraet: [] }, gefragt: new Set(), fehlt: new Set(), filter: 'alle', liste: null, baud: 115200 };
   const $ = q => document.querySelector(q), da = () => hier().s === 'funk', zahl = (v, e) => v === null || v === undefined ? '' : v.toLocaleString('de-DE', { maximumFractionDigits: 3 }) + (e ? ' ' + e : '');
   const tag = t => t ? t.startsWith('--') ? t.slice(5) + '.' + t.slice(2, 4) + '. jedes Jahres' : t.slice(8, 10) + '.' + t.slice(5, 7) + '.' + t.slice(0, 4) : '', zeit = t => new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), uhr = t => new Date(t).toLocaleTimeString('de-DE');
 
@@ -35,14 +36,21 @@ export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
 
   // ───────── Empfänger ─────────
   const sammler = new F.Sammler(); let pause;
-  function kommt(b) { X.bytes += b.length; if (X.rohN < 4e6) { X.roh.push([Date.now() - X.seit, F.zuHex(b)]); X.rohN += b.length; } nimm(sammler.gib(b)); clearTimeout(pause); pause = setTimeout(() => nimm(sammler.pause()), 700); zeige(); }
+  const merkRoh = b => { if (X.rohN < 4e6) { X.roh.push([Date.now() - X.seit, F.zuHex(b)]); X.rohN += b.length; } };
+  // Meldungen der Abfrage: Kennung des Empfängers, ein Telegramm oder „antwortet nicht“
+  function vomMbw(m) {
+    if (m.version) { X.geraet = m.version; X.stumm = false; } else if (m.stumm) X.stumm = true; else if (m.fehler) console.warn('Empfänger', m.fehler); else { X.akkuLeer = m.akkuLeer; merkRoh(m.roh); if (m.t) nimm([m.t]); else X.fremd++; }
+    zeige();
+  }
+  function kommt(b) { X.bytes += b.length; if (X.mbw?.(b)) return; merkRoh(b); nimm(sammler.gib(b)); clearTimeout(pause); pause = setTimeout(() => nimm(sammler.pause()), 700); zeige(); }
   let wach; const haltWach = async an => { try { if (an) wach = await navigator.wakeLock?.request('screen'); else { await wach?.release(); wach = null; } } catch { /* nicht nötig */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && X.port) haltWach(true); });
   async function verbinde() {
     let p; try { p = await navigator.serial.requestPort(); } catch (e) { if (e.name !== 'NotFoundError') melde('Auswahl nicht möglich: ' + e.message, 'schlecht'); return; }
     X.stand = 'Verbinde …'; male();
     try { await p.open({ baudRate: X.baud, bufferSize: 8192 }); } catch (e) { X.stand = ''; male(); return melde('Verbindung nicht möglich. Ist der Empfänger eingeschaltet und keine andere App mit ihm verbunden? (' + e.message + ')', 'schlecht'); }
-    Object.assign(X, { port: p, stand: 'Verbunden', bytes: 0, tel: 0, seit: Date.now(), roh: [], rohN: 0 }); haltWach(true); male(); let grund = '';
+    Object.assign(X, { port: p, stand: 'Verbunden', bytes: 0, tel: 0, seit: Date.now(), roh: [], rohN: 0, geraet: null, stumm: false, akkuLeer: false, fremd: 0, mbw: null }); haltWach(true); male(); let grund = '';
+    if (p.writable) X.mbw = M.abfrage({ laeuft: () => X.port === p, melde: vomMbw, sende: async b => { const w = p.writable.getWriter(); try { await w.write(b); } finally { w.releaseLock(); } } });
     while (X.port === p && p.readable && !grund) { X.leser = p.readable.getReader(); try { for (;;) { const { value, done } = await X.leser.read(); if (done) { grund = 'getrennt'; break; } if (value) kommt(value); } } catch (e) { if (!['BufferOverrunError', 'FramingError', 'ParityError', 'BreakError'].includes(e.name)) grund = 'Verbindung verloren'; } finally { X.leser.releaseLock(); } }
     if (X.port === p) { await p.close().catch(() => {}); X.port = null; X.stand = 'Verbindung verloren'; haltWach(false); if (da()) male(); melde('Die Verbindung zum Empfänger ist abgebrochen.', 'schlecht'); }
   }
@@ -57,7 +65,7 @@ export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
     <dl class="zahlen">${g.stand !== null && g.stand !== undefined ? `<dt>Stand</dt><dd>${esc(zahl(g.stand, g.einheit))}</dd>` : ''}${g.stichwert !== null && g.stichwert !== undefined ? `<dt>Stichtag ${esc(tag(g.stichtag))}</dt><dd>${esc(zahl(g.stichwert, g.einheit))}</dd>` : ''}${g.monatswert !== null && g.monatswert !== undefined ? `<dt>Monatsende ${esc(tag(g.monat))}</dt><dd>${esc(zahl(g.monatswert, g.einheit))}</dd>` : ''}</dl>${g.offen ? `<p class="auf">${esc(g.offen)}</p>` : ''}${g.zeit ? `<p class="mut">Uhr im Gerät: ${esc(tag(g.zeit.slice(0, 10)) + ' ' + g.zeit.slice(11))}</p>` : ''}
     <p class="mut">${g.mit ? (g.mit.art === 'geraet' ? 'Einzelschlüssel' : 'Masterkey ' + esc(F.herstName(g.mit.h))) + ' •••• ' + esc(g.mit.ende) + ' · ' : ''}${g.n}× empfangen, zuletzt ${esc(uhr(g.zuletzt))}</p></section>`;
   }
-  const status = () => !X.port ? esc(X.stand || 'Kein Empfänger verbunden') : `<b>Verbunden</b> seit ${esc(uhr(X.seit))}. ${X.geraete.size} Geräte, ${X.tel} Telegramme.${!X.tel ? X.bytes > 60 ? ' Es kommen Daten an, die App erkennt darin aber noch keine Telegramme. Bitte ein paar Minuten warten und dann den Mitschnitt speichern.' : Date.now() - X.seit > 45000 ? ' Bisher kommt nichts an. Manche Geräte senden nur alle paar Minuten und nur tagsüber.' : ' Warte auf das erste Gerät …' : ''}`;
+  const status = () => !X.port ? esc(X.stand || 'Kein Empfänger verbunden') : `<b>Verbunden</b> seit ${esc(uhr(X.seit))}. ${X.geraet ? 'Empfänger erkannt, Version ' + esc(X.geraet.v) + '. ' : ''}${X.geraete.size} Geräte, ${X.tel} Telegramme.${X.akkuLeer ? ' <b>Akku des Empfängers fast leer.</b>' : ''}${!X.tel ? X.fremd ? ' Es kommt Funk an, die App kann ihn aber nicht lesen. Bitte den Mitschnitt speichern.' : X.stumm ? ' Der Empfänger antwortet nicht. Bitte trennen, den Empfänger aus- und einschalten, 5 Sekunden warten und neu verbinden.' : !X.geraet && X.bytes > 60 ? ' Es kommen Daten an, die App erkennt darin aber noch keine Telegramme. Bitte ein paar Minuten warten und dann den Mitschnitt speichern.' : Date.now() - X.seit > 45000 ? ' Bisher kommt nichts an. Manche Geräte senden nur alle paar Minuten und nur tagsüber.' : ' Warte auf das erste Gerät …' : ''}`;
   function listeHtml() {
     const mein = eigene(), alle = [...X.geraete.values()], l = alle.filter(g => X.filter === 'alle' || (X.filter === 'mein' ? mein.has(g.nr) || mein.has(g.modul) : problem(g))).sort((a, b) => (mein.has(b.nr) || mein.has(b.modul)) - (mein.has(a.nr) || mein.has(a.modul)) || b.zuletzt - a.zuletzt), fehlt = X.filter === 'mein' ? [...mein].filter(([n]) => !alle.some(g => g.nr === n || g.modul === n)) : [];
     return l.map(g => karte(g, mein)).join('') + (fehlt.length ? `<section class="block kompakt"><h2>Noch nicht empfangen</h2>${fehlt.map(([n, w]) => `<p>${esc(n)} <span class="mut">${esc(w)}</span></p>`).join('')}</section>` : '') || (X.geraete.size ? '<p class="leer">Hier ist nichts dabei.</p>' : '');
@@ -67,15 +75,15 @@ export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
   const bundText = () => X.bund.master.length + X.bund.geraet.length ? `${X.bund.master.length} ${X.bund.master.length === 1 ? 'Masterkey' : 'Masterkeys'} und ${X.bund.geraet.length} Einzelschlüssel auf diesem Handy, Stand ${esc(zeit(X.bund.am))}.` : 'Noch keine Schlüssel auf diesem Handy.';
   function seiteFunk() {
     const kann = 'serial' in navigator;
-    return kopf('Funk mithören') + `<main><section class="block"><p id="funkstand">${status()}</p>${!kann ? '<div class="tipp warn">Dieser Browser kann keinen Empfänger ansprechen. Nötig ist Chrome auf Android (ab Version 138) oder Chrome beziehungsweise Edge am Windows-PC. Auf dem iPhone geht es nicht.</div>' : X.port ? '<button class="b zweit" data-t="funkTrennen">Trennen</button>' : `<button class="b" data-t="funkVerbinden" ${X.stand === 'Verbinde …' ? 'disabled' : ''}>Empfänger verbinden</button><p class="mut">Den Empfänger zuerst einschalten und in den Bluetooth-Einstellungen des Handys koppeln. Andere Ablese-Apps vorher schließen.</p>`}</section>
+    return kopf('Funk mithören') + `<main><section class="block"><p id="funkstand">${status()}</p>${!kann ? '<div class="tipp warn">Dieser Browser kann keinen Empfänger ansprechen. Nötig ist Chrome auf Android (ab Version 138) oder Chrome beziehungsweise Edge am Windows-PC. Auf dem iPhone geht es nicht.</div>' : X.port ? '<button class="b zweit" data-t="funkTrennen">Trennen</button>' : `<button class="b" data-t="funkVerbinden" ${X.stand === 'Verbinde …' ? 'disabled' : ''}>Empfänger verbinden</button><p class="mut">Den Empfänger einschalten, 5 Sekunden warten und in den Bluetooth-Einstellungen des Handys koppeln (PIN 0000). Andere Ablese-Apps vorher schließen.</p>`}</section>
     <section class="block kompakt"><p id="funkbund">${bundText()}</p><button class="link" data-t="fkey">Funkschlüssel verwalten</button></section>
     <div class="arten">${[['alle', 'Alle'], ['mein', 'Aus Aufträgen'], ['problem', 'Nicht lesbar']].map(([k, t]) => `<button data-t="funkFilter" data-k="${k}" class="${X.filter === k ? 'an' : ''}" aria-pressed="${X.filter === k}">${t}</button>`).join('')}</div>
     <div id="funkliste" class="stapel">${listeHtml()}</div>
     <details class="block"><summary>Mitschnitt und Technik</summary><p class="mut">Der Mitschnitt enthält alles, was der Empfänger geliefert hat. Darin stehen Gerätenummern und unverschlüsselte Stände, auch von Nachbarn, aber keine Schlüssel.</p><button class="b zweit" id="funksp" data-t="funkSpeichern" ${X.roh.length ? '' : 'disabled'}>Mitschnitt speichern</button><label class="b zweit datei">Mitschnitt öffnen<input type="file" accept=".txt,text/plain" data-funkdatei></label>
     <label class="f"><span>Telegramm von Hand (Hex)</span><textarea id="funkhex" rows="3" spellcheck="false" autocapitalize="off"></textarea></label><button class="b zweit" data-t="funkHex">Auswerten</button>
-    <label class="f"><span>Geschwindigkeit, nur bei USB wichtig</span><select id="funkbaud">${[2400, 9600, 19200, 38400, 57600, 115200].map(x => `<option ${x === X.baud ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${X.port ? '<label class="f"><span>Befehl an den Empfänger (Hex)</span><input id="funkbefehl" autocomplete="off" spellcheck="false"></label><button class="b zweit" data-t="funkSenden">Befehl senden</button>' : ''}</details></main>`;
+    <label class="f"><span>Geschwindigkeit, nur bei USB wichtig</span><select id="funkbaud">${[2400, 9600, 19200, 38400, 57600, 115200, 921600].map(x => `<option ${x === X.baud ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${X.port ? '<label class="f"><span>Befehl an den Empfänger (Hex)</span><input id="funkbefehl" autocomplete="off" spellcheck="false"></label><button class="b zweit" data-t="funkSenden">Befehl senden</button>' : ''}</details></main>`;
   }
-  const text = async t => { let n = X.tel; const s = new F.Sammler(); for (const z of t.split(/\r?\n/)) { const m = z.replace(/#.*/, '').trim().match(/^(?:\d+ms )?([0-9a-f\s]+)$/i); if (m) nimm(s.gib(F.ausHex(m[1]))); } nimm(s.pause()); await kette; if (X.tel === n) melde('Darin ist kein Telegramm zu erkennen.', 'schlecht'); else melde(X.tel - n + (X.tel - n === 1 ? ' Telegramm' : ' Telegramme') + ' ausgewertet.', 'gut'); zeige(); };
+  const text = async t => { let n = X.tel; const s = new F.Sammler(); for (const z of t.split(/\r?\n/)) { const m = z.replace(/#.*/, '').trim().match(/^(?:\d+ms )?([0-9a-f\s]+)$/i); if (!m) continue; const b = F.ausHex(m[1]), a = b[0] === 1 && b[1] === 0xfe ? new M.Antworten().gib(b).map(M.telegramm).filter(x => x?.t) : []; nimm(a.length ? a.map(x => x.t) : s.gib(b)); } nimm(s.pause()); await kette; if (X.tel === n) melde('Darin ist kein Telegramm zu erkennen.', 'schlecht'); else melde(X.tel - n + (X.tel - n === 1 ? ' Telegramm' : ' Telegramme') + ' ausgewertet.', 'gut'); zeige(); };
   document.addEventListener('change', async e => { if (e.target.id === 'funkbaud') X.baud = +e.target.value; if (e.target.dataset.funkdatei != null && e.target.files[0]) { const d = e.target.files[0]; e.target.value = ''; if (d.size > 2e7) return melde('Die Datei ist zu groß.', 'schlecht'); text(await d.text()); } });
 
   // ───────── Seite Funkschlüssel ─────────
@@ -83,7 +91,7 @@ export function baueFunk({ Z, esc, melde, gehe, kopf, male, hier, eigene }) {
     const l = X.liste, n = l ? Object.values(l.anzahl).reduce((a, b) => a + b, 0) : 0;
     return kopf('Funkschlüssel') + `<main>${Z.ich ? FK.formHtml() : '<div class="tipp warn">Zum Eintragen bitte zuerst in den Einstellungen anmelden.</div>'}<section class="block"><h2>Gespeichert</h2>${!l ? `<p class="mut">${Z.ich ? 'Lädt …' : 'Nur mit Anmeldung sichtbar.'}</p>` : l.master.length || n ? l.master.map(x => FK.zeile(x, zeit)).join('') + (n ? `<p>${n} Einzelschlüssel: ${Object.entries(l.anzahl).map(([h, a]) => esc(F.herstName(h) || 'ohne Hersteller') + ' ' + a).join(', ')}</p>` : '') : '<p class="mut">Noch keine Schlüssel gespeichert.</p>'}<p class="mut">Listen aus Excel lädt das Büro auf der Büroseite unter „Funkschlüssel“ hoch. Ändern und löschen kann auch nur das Büro.</p></section></main>`;
   }
-  const ladeListe = async () => { X.liste = await S.funkListe(''); if (hier().s === 'fkey' && !$('#fkK')?.value) male(); };
+  const ladeListe = async () => { X.liste = await S.funkListe(''); if (hier().s !== 'fkey' || $('#fkK')?.value) return; const h = $('#fkH')?.value; male(); if (h && $('#fkH')) $('#fkH').value = h; };
   return {
     seiten: { funk: seiteFunk, fkey: seiteFkey }, wirf,
     // Schlüssel für bestimmte Geräte, ohne Netz nur die schon auf dem Handy gespeicherten
