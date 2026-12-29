@@ -55,7 +55,17 @@ begin
       v_obj := (select o.id from objekt o where o.ls_nr = v_anl or v_anl = any(o.ls_alias) order by (o.ls_nr = v_anl) desc nulls last, o.id limit 1);
     end if;
   end if;
-  -- Stopp schon von Hand abgehakt oder verschoben: gilt nur, wenn es an diesem Haus genau einen offenen passenden Auftrag gibt
+  -- Stopp schon von Hand verschoben: Auftrag des letzten eigenen Stopps an diesem Haus, wenn er eindeutig und noch offen ist
+  if v_vnr is null and v_obj is not null then
+    select min(s.vertragsnr), count(distinct s.vertragsnr) into v_vnr, n from tour_stopp s join tour u on u.id = s.tour_id join vertrag v on v.vertragsnr = s.vertragsnr
+      where s.objekt_id = v_obj and u.ressource_id = v_res and s.ergebnis = 'verschoben' and u.datum between v_heute - 14 and v_heute
+        and coalesce(v.leistung, 'montage') = v_leist and v.einbau_status in ('offen', 'geplant') and (v.absys_nr is null or v.absys_nr = v_nr);
+    if n = 1 then
+      select case when cardinality(s.vertraege) > 0 then s.vertraege else array[s.vertragsnr] end into v_vtr from tour_stopp s join tour u on u.id = s.tour_id
+        where s.objekt_id = v_obj and u.ressource_id = v_res and s.vertragsnr = v_vnr and s.ergebnis = 'verschoben' and u.datum between v_heute - 14 and v_heute order by u.datum desc limit 1;
+    else v_vnr := null; end if;
+  end if;
+  -- Sonst: gilt nur, wenn es an diesem Haus genau einen offenen passenden Auftrag gibt
   if v_vnr is null and v_obj is not null then
     select min(v.vertragsnr), count(*) into v_vnr, n from vertrag v where v.objekt_id = v_obj and coalesce(v.leistung, 'montage') = v_leist and v.einbau_status in ('offen', 'geplant') and (v.absys_nr is null or v.absys_nr = v_nr);
     if n = 1 then v_vtr := array[v_vnr]; else v_vnr := null; end if;

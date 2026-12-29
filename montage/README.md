@@ -78,7 +78,7 @@ Testseite in der App unter Einstellungen. Sie verbindet sich über Web Serial mi
 - **Nötig:** Chrome auf Android ab Version 138 oder Chrome/Edge am PC. Nicht auf dem iPhone.
 - **Dateien:** `src/funk.js` (Telegramme lesen), `src/funkseite.js` (Testseite), `src/schluessel.js` (Eingabe), `src/tabelle.js` (Excel/CSV).
 - **Geprüft:** 203 unverschlüsselte Qundis-Geräte (Heizkostenverteiler und Wasserzähler) aus einer echten Ablesung lesen sich genauso wie in der Engelmann-Software, Stand, Stichtag und Stichtagswert. Verschlüsselte Geräte sind daran noch nicht geprüft.
-- **Empfänger MBWBLUE / 637** (`src/mbw.js`): Er sendet nur auf Abfrage. Die App fragt zuerst die Version ab und liest danach laufend Telegramme aus seinem Speicher. Er empfängt T1, T2 und C1 auf 868 MHz; S1 und 434 MHz kann er laut Handbuch nach einem Umschaltbefehl, das ist noch nicht eingebaut. Kopplung mit PIN 0000, per USB (ab Version 4) mit 921600 Baud. Andere Empfänger, die von selbst senden, gehen weiterhin. Mit echtem Gerät noch nicht erprobt, das Format von Müller ist ungeprüft.
+- **Empfänger MBWBLUE / 637** (`src/mbw.js`): Er sendet nur auf Abfrage. Die App fragt zuerst die Version ab und liest danach laufend Telegramme aus seinem Speicher. Er empfängt T1, T2 und C1 auf 868 MHz. S1 und 434 MHz werden nicht gebraucht. Kopplung mit PIN 0000, per USB (ab Version 4) mit 921600 Baud. Andere Empfänger, die von selbst senden, gehen weiterhin. Mit echtem Gerät noch nicht erprobt, das Format von Müller ist ungeprüft.
 
 ## Funkablesung: Engelmann-CSV vorbereiten
 
